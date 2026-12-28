@@ -607,8 +607,9 @@ def next_issue_number(context, prefix):
     return highest + 1
 
 
-def render_issue_note(parser, issue):
-    frontmatter = {
+def _frontmatter_mapping(issue):
+    """The frontmatter schema, in one place, in a stable key order."""
+    return {
         "id": issue["id"],
         "title": issue["title"],
         "state": issue["state"],
@@ -620,12 +621,35 @@ def render_issue_note(parser, issue):
         "blocked_by": issue["blocked_by"],
         "assignee": issue["assignee"],
     }
+
+
+def render_issue_note(parser, issue):
+    frontmatter = _frontmatter_mapping(issue)
     body = issue["body"].strip("\n")
     parts = ["---\n", parser.dumps(frontmatter), "---\n"]
     if body:
         parts.append("\n%s\n" % body)
     parts.append("\n%s\n" % COMMENTS_HEADING)
     return "".join(parts)
+
+
+def write_issue_frontmatter(context, issue):
+    """Rewrite one note's frontmatter, leaving its body and comments byte-identical.
+
+    Only the block between the two `---` fences is regenerated, so a state or
+    label change cannot reformat, reorder, or drop anything below it.
+    """
+    path = context.resolve(issue["path"])
+    text = path.read_text(encoding="utf-8")
+    block, body = split_frontmatter(text)
+    if block is None:
+        raise FrontmatterError(
+            "issue note %s has no frontmatter block to rewrite" % issue["path"]
+        )
+    path.write_text(
+        "---\n%s---\n%s" % (context.parser.dumps(_frontmatter_mapping(issue)), body),
+        encoding="utf-8",
+    )
 
 
 def _replace_section(text, heading, body):
@@ -895,6 +919,78 @@ def cmd_list(args, context):
     return EXIT_OK
 
 
+def cmd_close(args, context):
+    issue = find_issue(context, args.issue_id)
+    if issue["state"] == "closed" and issue["closed"]:
+        sys.stdout.write("%s\n" % issue["id"])
+        return EXIT_OK
+
+    today = _today()
+    issue["state"] = "closed"
+    issue["closed"] = today
+    issue["updated"] = today
+    write_issue_frontmatter(context, issue)
+    refresh_index(context, collect_issues(context))
+    sys.stdout.write("%s\n" % issue["id"])
+    return EXIT_OK
+
+
+def cmd_reopen(args, context):
+    issue = find_issue(context, args.issue_id)
+    if issue["state"] == "open" and issue["closed"] is None:
+        sys.stdout.write("%s\n" % issue["id"])
+        return EXIT_OK
+
+    issue["state"] = "open"
+    issue["closed"] = None
+    issue["updated"] = _today()
+    write_issue_frontmatter(context, issue)
+    refresh_index(context, collect_issues(context))
+    sys.stdout.write("%s\n" % issue["id"])
+    return EXIT_OK
+
+
+def _requested_labels(args):
+    labels = []
+    for raw in args.labels:
+        text = (raw or "").strip()
+        if not text:
+            raise TrackerError("a label must be a non-empty string")
+        labels.append(text)
+    return labels
+
+
+def cmd_label_add(args, context):
+    requested = _requested_labels(args)
+    issue = find_issue(context, args.issue_id)
+
+    labels = list(issue["labels"])
+    added = [label for label in _dedupe(requested) if label not in labels]
+    if added:
+        issue["labels"] = labels + added
+        issue["updated"] = _today()
+        write_issue_frontmatter(context, issue)
+        refresh_index(context, collect_issues(context))
+    sys.stdout.write("%s\n" % issue["id"])
+    return EXIT_OK
+
+
+def cmd_label_remove(args, context):
+    requested = _requested_labels(args)
+    issue = find_issue(context, args.issue_id)
+
+    removed = [label for label in issue["labels"] if label in requested]
+    if removed:
+        issue["labels"] = [
+            label for label in issue["labels"] if label not in requested
+        ]
+        issue["updated"] = _today()
+        write_issue_frontmatter(context, issue)
+        refresh_index(context, collect_issues(context))
+    sys.stdout.write("%s\n" % issue["id"])
+    return EXIT_OK
+
+
 def _relative_tracker_root(context):
     try:
         return context.tracker_root.relative_to(context.vault).as_posix()
@@ -915,11 +1011,15 @@ def cmd_commands(args, context):
 
 
 COMMANDS = {
+    "close": cmd_close,
     "commands": cmd_commands,
     "create": cmd_create,
     "init": cmd_init,
     "info": cmd_info,
+    "label add": cmd_label_add,
+    "label remove": cmd_label_remove,
     "list": cmd_list,
+    "reopen": cmd_reopen,
     "view": cmd_view,
 }
 
@@ -1009,6 +1109,45 @@ def build_parser():
     list_parser.add_argument("--assignee", help="only issues held by this assignee")
     list_parser.add_argument("--json", action="store_true", help="emit JSON")
     list_parser.set_defaults(handler=cmd_list)
+
+    close_parser = subparsers.add_parser(
+        "close", help="set an issue's state to closed, leaving its note in place"
+    )
+    close_parser.add_argument("issue_id", metavar="ID", help="issue ID, e.g. OIT-1")
+    close_parser.set_defaults(handler=cmd_close)
+
+    reopen_parser = subparsers.add_parser(
+        "reopen", help="set a closed issue's state back to open and clear its closing date"
+    )
+    reopen_parser.add_argument("issue_id", metavar="ID", help="issue ID, e.g. OIT-1")
+    reopen_parser.set_defaults(handler=cmd_reopen)
+
+    label_parser = subparsers.add_parser(
+        "label", help="add or remove an issue's labels"
+    )
+    label_subparsers = label_parser.add_subparsers(
+        dest="label_command", metavar="<action>"
+    )
+
+    label_add_parser = label_subparsers.add_parser(
+        "add", help="append labels, skipping any already present"
+    )
+    label_add_parser.add_argument("issue_id", metavar="ID", help="issue ID, e.g. OIT-1")
+    label_add_parser.add_argument(
+        "labels", nargs="+", metavar="LABEL", help="label to attach; repeat for several"
+    )
+    label_add_parser.set_defaults(handler=cmd_label_add)
+
+    label_remove_parser = label_subparsers.add_parser(
+        "remove", help="remove labels, ignoring any that are absent"
+    )
+    label_remove_parser.add_argument(
+        "issue_id", metavar="ID", help="issue ID, e.g. OIT-1"
+    )
+    label_remove_parser.add_argument(
+        "labels", nargs="+", metavar="LABEL", help="label to remove; repeat for several"
+    )
+    label_remove_parser.set_defaults(handler=cmd_label_remove)
 
     return parser
 
