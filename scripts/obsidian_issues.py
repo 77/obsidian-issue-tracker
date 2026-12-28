@@ -7,13 +7,16 @@ receive a `Context` whose only path constructor is that chokepoint, so a new
 command inherits confinement instead of reimplementing it.
 
 Standard library only. PyYAML is never imported at module import time; the
-frontmatter parser is selected through `select_parser` so a later ticket can
-register a PyYAML-backed implementation beside the built-in subset parser.
+frontmatter parser is selected through `select_parser`, which prefers a
+PyYAML-backed implementation when `yaml` is importable and falls back to the
+built-in subset parser otherwise. `OBSIDIAN_ISSUES_PARSER=pyyaml|subset` forces
+one path so both stay tested.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -39,6 +42,11 @@ COMMENTS_HEADING = "## Comments"
 WAYFINDER_LABEL = "wayfinder:map"
 ISSUE_ID_PATTERN = re.compile(r"^(?P<prefix>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*)-(?P<number>\d+)$")
 COMMENT_SEPARATOR = "\u2014"
+
+DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+TIMESTAMP_PATTERN = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?$"
+)
 
 EXIT_OK = 0
 EXIT_NOT_FOUND = 1
@@ -132,6 +140,8 @@ def _parse_scalar(token):
         return False
     if lowered in ("null", "~"):
         return None
+    if DATE_PATTERN.match(token) or TIMESTAMP_PATTERN.match(token):
+        return token
     try:
         return int(token)
     except ValueError:
@@ -191,6 +201,10 @@ class SubsetFrontmatter:
                     data[pending_key] = []
                 data[pending_key].append(_parse_scalar(stripped[1:]))
                 continue
+            if line[:1] in (" ", "\t"):
+                raise FrontmatterError(
+                    "indented frontmatter line is not a list item: %r" % line
+                )
             if ":" not in stripped:
                 raise FrontmatterError(
                     "cannot parse frontmatter line: %r" % line
@@ -247,20 +261,82 @@ def _format_scalar(value):
     return text
 
 
-PARSERS = {SubsetFrontmatter.name: SubsetFrontmatter}
+def _import_yaml():
+    """Return the `yaml` module, or None. Imported here so module import stays stdlib-only."""
+    try:
+        import yaml
+    except ImportError:
+        return None
+    return yaml
+
+
+def _normalize_value(value):
+    """Dates and datetimes become ISO strings, so both parsers agree and JSON can carry them."""
+    if isinstance(value, (datetime.datetime, datetime.date)):
+        return value.isoformat()
+    if isinstance(value, (list, tuple)):
+        return [_normalize_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _normalize_value(item) for key, item in value.items()}
+    return value
+
+
+class PyYamlFrontmatter:
+    """Real YAML through PyYAML, imported lazily so a bare machine still runs."""
+
+    name = "pyyaml"
+
+    def __init__(self):
+        self._yaml = _import_yaml()
+        if self._yaml is None:
+            raise TrackerError(
+                "%s=pyyaml was requested but PyYAML is not importable; "
+                "install PyYAML or set %s=subset" % (PARSER_ENV, PARSER_ENV)
+            )
+
+    def loads(self, text):
+        block, _body = split_frontmatter(text)
+        if block is None:
+            return {}
+        try:
+            data = self._yaml.safe_load(block)
+        except self._yaml.YAMLError as error:
+            raise FrontmatterError(
+                "cannot parse frontmatter with PyYAML: %s" % error
+            )
+        if data is None:
+            return {}
+        if not isinstance(data, dict):
+            raise FrontmatterError(
+                "frontmatter must be a mapping, not %s" % type(data).__name__
+            )
+        return {str(key): _normalize_value(value) for key, value in data.items()}
+
+    def dumps(self, mapping):
+        return self._yaml.safe_dump(
+            dict(mapping),
+            sort_keys=False,
+            allow_unicode=True,
+            default_flow_style=False,
+        )
+
+
+PARSERS = {SubsetFrontmatter.name: SubsetFrontmatter, PyYamlFrontmatter.name: PyYamlFrontmatter}
 
 
 def select_parser():
-    """Pick the frontmatter parser. Ticket 07 registers the PyYAML implementation."""
+    """Pick the frontmatter parser: forced by env, else PyYAML when importable, else subset."""
     requested = os.environ.get(PARSER_ENV, "").strip()
-    if not requested:
-        return SubsetFrontmatter()
-    if requested not in PARSERS:
-        raise TrackerError(
-            "unknown %s value %r; known parsers: %s"
-            % (PARSER_ENV, requested, ", ".join(sorted(PARSERS)))
-        )
-    return PARSERS[requested]()
+    if requested:
+        if requested not in PARSERS:
+            raise TrackerError(
+                "unknown %s value %r; known parsers: %s"
+                % (PARSER_ENV, requested, ", ".join(sorted(PARSERS)))
+            )
+        return PARSERS[requested]()
+    if _import_yaml() is not None:
+        return PyYamlFrontmatter()
+    return SubsetFrontmatter()
 
 
 # --------------------------------------------------------------------------
@@ -817,6 +893,7 @@ def cmd_info(args, context):
         "tracker_root": _relative_tracker_root(context),
         "index_note": INDEX_NOTE_FILENAME,
         "prefix": frontmatter.get("prefix"),
+        "parser": context.parser.name,
         "frontmatter": frontmatter,
     }
     if args.json:
@@ -825,6 +902,7 @@ def cmd_info(args, context):
         sys.stdout.write("tracker root: %s\n" % payload["tracker_root"])
         sys.stdout.write("index note:   %s\n" % payload["index_note"])
         sys.stdout.write("prefix:       %s\n" % payload["prefix"])
+        sys.stdout.write("parser:       %s\n" % payload["parser"])
     return EXIT_OK
 
 
