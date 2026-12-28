@@ -26,6 +26,7 @@ CONFIG_FILENAME = ".obsidian-issues.json"
 LOCAL_CONFIG_FILENAME = ".obsidian-issues.local.json"
 VAULT_ENV = "OBSIDIAN_ISSUES_VAULT"
 PARSER_ENV = "OBSIDIAN_ISSUES_PARSER"
+AUTHOR_ENV = "OBSIDIAN_ISSUES_AUTHOR"
 
 INDEX_NOTE_FILENAME = "index.md"
 ISSUES_DIRNAME = "issues"
@@ -500,6 +501,23 @@ def split_comments(body):
     return "".join(lines[:start]).rstrip("\n"), _parse_comments(lines[start + 1 :])
 
 
+def split_comments_tail(body):
+    """Split a note body into (body without comments, the verbatim comments tail).
+
+    The tail is returned byte for byte so a rewrite of the frontmatter or the body
+    cannot disturb a comment that was appended earlier.
+    """
+    lines = body.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if line.strip() == COMMENTS_HEADING:
+            return "".join(lines[:index]).strip("\n"), "".join(lines[index:])
+    return body.strip("\n"), None
+
+
+def has_comments_heading(text):
+    return any(line.strip() == COMMENTS_HEADING for line in text.splitlines())
+
+
 def _parse_comments(lines):
     comments = []
     current = None
@@ -607,7 +625,7 @@ def next_issue_number(context, prefix):
     return highest + 1
 
 
-def render_issue_note(parser, issue):
+def render_issue_note(parser, issue, comments_tail=None):
     frontmatter = {
         "id": issue["id"],
         "title": issue["title"],
@@ -624,7 +642,10 @@ def render_issue_note(parser, issue):
     parts = ["---\n", parser.dumps(frontmatter), "---\n"]
     if body:
         parts.append("\n%s\n" % body)
-    parts.append("\n%s\n" % COMMENTS_HEADING)
+    if comments_tail:
+        parts.append("\n%s" % comments_tail)
+    else:
+        parts.append("\n%s\n" % COMMENTS_HEADING)
     return "".join(parts)
 
 
@@ -841,6 +862,84 @@ def cmd_view(args, context):
     return EXIT_OK
 
 
+def cmd_edit(args, context):
+    issue = find_issue(context, args.issue_id)
+
+    given = (args.title, args.body, args.label, args.assignee, args.parent, args.blocked_by)
+    if all(value is None for value in given):
+        raise TrackerError(
+            "edit needs at least one of --title, --body, --label, --assignee, "
+            "--parent, or --blocked-by"
+        )
+
+    if args.title is not None:
+        title = args.title.strip()
+        if not title:
+            raise TrackerError("an issue needs a non-empty --title")
+        issue["title"] = title
+    if args.body is not None:
+        issue["body"] = args.body
+    if args.label is not None:
+        issue["labels"] = _dedupe(args.label)
+    if args.assignee is not None:
+        issue["assignee"] = _as_text(args.assignee)
+    if args.parent is not None:
+        issue["parent"] = _as_text(args.parent)
+    if args.blocked_by is not None:
+        issue["blocked_by"] = _dedupe(args.blocked_by)
+
+    issue["updated"] = _today()
+
+    path = context.resolve(issue["path"])
+    text = path.read_text(encoding="utf-8")
+    _frontmatter, raw_body = split_frontmatter(text)
+    _body, comments_tail = split_comments_tail(raw_body)
+    path.write_text(
+        render_issue_note(context.parser, issue, comments_tail), encoding="utf-8"
+    )
+
+    refresh_index(context, collect_issues(context))
+    sys.stdout.write("%s\n" % issue["id"])
+    return EXIT_OK
+
+
+def _resolve_author(explicit):
+    if explicit is not None:
+        author = explicit.strip()
+        if not author:
+            raise TrackerError("--author must not be empty")
+        return author
+    for key in (AUTHOR_ENV, "USER", "LOGNAME"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            return value
+    return "unknown"
+
+
+def cmd_comment(args, context):
+    issue = find_issue(context, args.issue_id)
+
+    body = (args.body or "").strip("\n")
+    if not body.strip():
+        raise TrackerError("a comment needs a non-empty --body")
+
+    date = (args.date or "").strip() or _today()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
+        raise TrackerError("--date must be YYYY-MM-DD, not %r" % args.date)
+
+    author = _resolve_author(args.author)
+
+    path = context.resolve(issue["path"])
+    text = path.read_text(encoding="utf-8")
+    block = "\n### %s %s %s\n\n%s\n" % (date, COMMENT_SEPARATOR, author, body)
+    if not has_comments_heading(text):
+        block = "\n%s\n%s" % (COMMENTS_HEADING, block)
+    path.write_text(text + block, encoding="utf-8")
+
+    sys.stdout.write("%s\n" % issue["id"])
+    return EXIT_OK
+
+
 def _requested_state(args):
     requested = (args.state or "").strip().lower()
     if args.all:
@@ -916,7 +1015,9 @@ def cmd_commands(args, context):
 
 COMMANDS = {
     "commands": cmd_commands,
+    "comment": cmd_comment,
     "create": cmd_create,
+    "edit": cmd_edit,
     "init": cmd_init,
     "info": cmd_info,
     "list": cmd_list,
@@ -992,6 +1093,48 @@ def build_parser():
     view_parser.add_argument("issue_id", metavar="ID", help="issue ID, e.g. OIT-1")
     view_parser.add_argument("--json", action="store_true", help="emit JSON")
     view_parser.set_defaults(handler=cmd_view)
+
+    edit_parser = subparsers.add_parser(
+        "edit",
+        help="change an issue's title, body, labels, assignee, parent, or blockers",
+    )
+    edit_parser.add_argument("issue_id", metavar="ID", help="issue ID, e.g. OIT-1")
+    edit_parser.add_argument("--title", help="replacement title")
+    edit_parser.add_argument("--body", help="replacement body, as markdown")
+    edit_parser.add_argument(
+        "--label",
+        action="append",
+        default=None,
+        help="replacement label; repeat for several (replaces the whole list)",
+    )
+    edit_parser.add_argument(
+        "--assignee", help="replacement assignee; an empty value clears it"
+    )
+    edit_parser.add_argument("--parent", help="replacement parent issue ID")
+    edit_parser.add_argument(
+        "--blocked-by",
+        action="append",
+        default=None,
+        dest="blocked_by",
+        help="replacement blocker; repeat for several (replaces the whole list)",
+    )
+    edit_parser.set_defaults(handler=cmd_edit)
+
+    comment_parser = subparsers.add_parser(
+        "comment", help="append a dated, attributed comment to an issue"
+    )
+    comment_parser.add_argument("issue_id", metavar="ID", help="issue ID, e.g. OIT-1")
+    comment_parser.add_argument(
+        "--body", required=True, help="comment body, as markdown"
+    )
+    comment_parser.add_argument(
+        "--author",
+        help="who is commenting (default: %s, then USER)" % AUTHOR_ENV,
+    )
+    comment_parser.add_argument(
+        "--date", help="override the comment date, YYYY-MM-DD (default: today)"
+    )
+    comment_parser.set_defaults(handler=cmd_comment)
 
     list_parser = subparsers.add_parser(
         "list", help="list issues, excluding closed ones by default"
