@@ -1139,6 +1139,74 @@ def cmd_reopen(args, context):
     return EXIT_OK
 
 
+def _move_issue_note(context, issue, destination_dirname):
+    """Move one issue note into `destination_dirname`, through the chokepoint.
+
+    Both ends are resolved by `resolve_within`, so a note or folder that is a
+    symlink out of the tracker root is refused before anything moves.
+    """
+    source = context.resolve(issue["path"])
+    relative = _issue_relative(destination_dirname, issue["id"])
+    destination = context.resolve(relative)
+    if destination.exists():
+        raise TrackerError(
+            "refusing to overwrite %s: a note for %s is already there"
+            % (relative, issue["id"])
+        )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    source.rename(destination)
+    return relative
+
+
+def cmd_archive(args, context):
+    if args.closed:
+        if args.issue_id:
+            raise TrackerError("archive takes an issue ID or --closed, not both")
+        targets = [
+            issue
+            for issue in collect_issues(context)
+            if issue["location"] == ISSUES_DIRNAME and issue["state"] == "closed"
+        ]
+        moved = [
+            _move_issue_note(context, issue, ARCHIVE_DIRNAME) for issue in targets
+        ]
+        if moved:
+            refresh_index(context, collect_issues(context))
+        for relative in moved:
+            sys.stdout.write("%s\n" % relative)
+        return EXIT_OK
+
+    if not args.issue_id:
+        raise TrackerError("archive needs an issue ID or --closed")
+
+    issue = find_issue(context, args.issue_id)
+    if issue["location"] == ARCHIVE_DIRNAME:
+        sys.stdout.write("%s\n" % issue["path"])
+        return EXIT_OK
+    if issue["state"] != "closed":
+        raise TrackerError(
+            "refusing to archive %s: it is open, and closing and archiving are "
+            "distinct; close it first" % issue["id"]
+        )
+
+    relative = _move_issue_note(context, issue, ARCHIVE_DIRNAME)
+    refresh_index(context, collect_issues(context))
+    sys.stdout.write("%s\n" % relative)
+    return EXIT_OK
+
+
+def cmd_unarchive(args, context):
+    issue = find_issue(context, args.issue_id)
+    if issue["location"] == ISSUES_DIRNAME:
+        sys.stdout.write("%s\n" % issue["path"])
+        return EXIT_OK
+
+    relative = _move_issue_note(context, issue, ISSUES_DIRNAME)
+    refresh_index(context, collect_issues(context))
+    sys.stdout.write("%s\n" % relative)
+    return EXIT_OK
+
+
 def _requested_labels(args):
     labels = []
     for raw in args.labels:
@@ -1273,6 +1341,7 @@ def cmd_commands(args, context):
 
 
 COMMANDS = {
+    "archive": cmd_archive,
     "block": cmd_block,
     "close": cmd_close,
     "commands": cmd_commands,
@@ -1286,6 +1355,7 @@ COMMANDS = {
     "label remove": cmd_label_remove,
     "list": cmd_list,
     "reopen": cmd_reopen,
+    "unarchive": cmd_unarchive,
     "unblock": cmd_unblock,
     "view": cmd_view,
 }
@@ -1430,6 +1500,25 @@ def build_parser():
     )
     reopen_parser.add_argument("issue_id", metavar="ID", help="issue ID, e.g. OIT-1")
     reopen_parser.set_defaults(handler=cmd_reopen)
+
+    archive_parser = subparsers.add_parser(
+        "archive", help="move a closed issue's note from issues/ to archive/"
+    )
+    archive_parser.add_argument(
+        "issue_id", nargs="?", metavar="ID", help="issue ID, e.g. OIT-1"
+    )
+    archive_parser.add_argument(
+        "--closed",
+        action="store_true",
+        help="archive every closed issue still in issues/, in one invocation",
+    )
+    archive_parser.set_defaults(handler=cmd_archive)
+
+    unarchive_parser = subparsers.add_parser(
+        "unarchive", help="move an archived issue's note back to issues/"
+    )
+    unarchive_parser.add_argument("issue_id", metavar="ID", help="issue ID, e.g. OIT-1")
+    unarchive_parser.set_defaults(handler=cmd_unarchive)
 
     label_parser = subparsers.add_parser(
         "label", help="add or remove an issue's labels"
