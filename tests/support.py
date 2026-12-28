@@ -23,6 +23,32 @@ LOCAL_CONFIG_FILENAME = ".obsidian-issues.local.json"
 VAULT_ENV = "OBSIDIAN_ISSUES_VAULT"
 PARSER_ENV = "OBSIDIAN_ISSUES_PARSER"
 
+BLOCKED_MODULE_HOOK = '''\
+"""Make PyYAML unimportable for one CLI run, so the stdlib-only claim is provable."""
+
+import sys
+
+
+class _BlockPyYaml:
+    def find_spec(self, name, path=None, target=None):
+        if name == "yaml" or name.startswith("yaml."):
+            raise ImportError("PyYAML is blocked for this test run")
+        return None
+
+
+sys.meta_path.insert(0, _BlockPyYaml())
+'''
+
+
+def _pyyaml_is_importable():
+    completed = subprocess.run(
+        [PYTHON, "-c", "import yaml"], capture_output=True, text=True
+    )
+    return completed.returncode == 0
+
+
+PYYAML_AVAILABLE = _pyyaml_is_importable()
+
 
 class CliResult:
     """The observable result of one CLI invocation."""
@@ -75,6 +101,17 @@ class VaultCase(unittest.TestCase):
     def cli_env(self):
         """Environment that points the CLI at this case's throwaway vault."""
         return {VAULT_ENV: str(self.vault)}
+
+    def block_pyyaml(self):
+        """Environment in which `import yaml` raises, via a sitecustomize on PYTHONPATH."""
+        blocker = self.base / "no-pyyaml"
+        blocker.mkdir(exist_ok=True)
+        (blocker / "sitecustomize.py").write_text(BLOCKED_MODULE_HOOK, encoding="utf-8")
+        environ = {
+            key: value for key, value in self.env.items() if key != "PYTHONPATH"
+        }
+        environ["PYTHONPATH"] = str(blocker)
+        return environ
 
     def init_tracker(self, prefix="OIT", tracker_root="tracker"):
         """Create a tracker in the throwaway vault and return its root."""
