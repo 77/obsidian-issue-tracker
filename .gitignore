@@ -1,2 +1,5 @@
-# Local markdown issue tracker (see docs/agents/issue-tracker.md)
+# Local markdown issue tracker history (superseded by the obsidian-issues tracker)
 .scratch/
+
+# Python bytecode left by running the acceptance suite
+__pycache__/
