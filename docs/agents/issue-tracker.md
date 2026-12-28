@@ -1,30 +1,105 @@
-# Issue tracker: Local Markdown
+# Issue tracker: obsidian-issues CLI
 
-Issues and specs for this repo live as markdown files in `.scratch/`.
+Issues for this repo live in a tracker inside an Obsidian vault, and the
+`obsidian-issues` CLI is the only access path to them. Do not open, glob, grep, or
+edit tracker files directly: the CLI is what knows the tracker root, and it is the
+only thing that keeps an agent inside it.
 
-## Conventions
+## Access path
 
-- One feature per directory: `.scratch/<feature-slug>/`
-- The spec is `.scratch/<feature-slug>/spec.md`
-- Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
-- Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
-- Comments and conversation history append to the bottom of the file under a `## Comments` heading
+Run the CLI from the repo root:
+
+```
+python3 scripts/obsidian_issues.py <command> [options]
+```
+
+- The committed `.obsidian-issues.json` records the tracker root and the repo slug.
+- The vault location comes from `OBSIDIAN_ISSUES_VAULT`, or from the gitignored
+  `.obsidian-issues.local.json` when that variable is unset.
+- Neither file records an absolute vault path, and neither should. The vault lives
+  wherever the human keeps it; the tracker is reached by name, not by path.
+
+Every path the CLI touches is resolved against the tracker root and refused if it
+leaves it (ADR 0007). Traversal, absolute paths, and symlinks pointing out exit
+non-zero and write nothing.
+
+## Divergence from the local-markdown template
+
+The skill pack's local-markdown tracker records triage state as a `Status:` line
+near the top of each issue file. This tracker does not. State lives in frontmatter
+properties:
+
+- `state` is `open` or `closed`.
+- The triage role is a label, one of the five strings in `triage-labels.md`
+  (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`).
+
+There is no `Status:` line to read or write, and one added by hand is ignored.
+Closing sets `state` and leaves the note in place; archiving moves a closed note to
+`archive/`. The two are distinct (ADR 0005).
+
+## Layout
+
+```
+<tracker root>/
+  index.md        index note: the prefix and the ordered open and archived lists
+  issues/         open and closed issues that are not archived
+  archive/        archived issues
+  out-of-scope/   issues set aside as out of scope
+  board.base      board grouped by state
+  issues.base     table of open issues
+```
+
+Issue IDs are `<prefix>-<n>`, allocated monotonically across `issues/` and
+`archive/`, so archiving never recycles an ID. The index note's presence is what
+identifies a tracker root.
+
+## Command surface
+
+| Command                   | What it does                                              |
+| ------------------------- | --------------------------------------------------------- |
+| `init`                    | Create the tracker root, index note, folders, and views    |
+| `info`                    | Report the resolved tracker root and the index properties  |
+| `commands`                | List the registered commands, one per line                 |
+| `create`                  | Create an issue; prints its ID on stdout                   |
+| `view`                    | Print one issue's properties, body, and comments           |
+| `edit`                    | Change title, body, labels, assignee, parent, or blockers  |
+| `comment`                 | Append a dated, attributed comment                         |
+| `list`                    | List issues, excluding closed ones by default              |
+| `close` / `reopen`        | Set state to `closed` / back to `open`                     |
+| `archive` / `unarchive`   | Move a closed note to `archive/` / back to `issues/`       |
+| `label add` / `label remove` | Attach or detach labels                                |
+| `block` / `unblock`       | Record or remove a blocking edge                           |
+| `frontier`                | List a map's open, unblocked, unclaimed children           |
+
+Every read command accepts `--json`. Exit codes are meaningful: zero on success,
+non-zero on any refusal or not-found, with the message on stderr.
 
 ## When a skill says "publish to the issue tracker"
 
-Create a new file under `.scratch/<feature-slug>/` (creating the directory if needed).
+```
+python3 scripts/obsidian_issues.py create --title "..." --body "..." --label ready-for-agent
+```
+
+Use `--parent` for a child of a map and `--blocked-by` for each blocker. The
+command prints the new issue ID; use that ID in later commands rather than
+searching for the note.
 
 ## When a skill says "fetch the relevant ticket"
 
-Read the file at the referenced path. The user will normally pass the path or the issue number directly.
+```
+python3 scripts/obsidian_issues.py view <ID> --json
+```
 
 ## Wayfinding operations
 
-Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
+Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each
+**child** is an issue whose `parent` is the map.
 
-- **Map**: `.scratch/<effort>/map.md` (the Notes / Decisions-so-far / Fog body).
-- **Child ticket**: `.scratch/<effort>/issues/NN-<slug>.md`, numbered from `01`, with the question in the body. A `Type:` line records the ticket type (`research`/`prototype`/`grilling`/`task`); a `Status:` line records `claimed`/`resolved`.
-- **Blocking**: a `Blocked by: NN, NN` line near the top. A ticket is unblocked when every file it lists is `resolved`.
-- **Frontier**: scan `.scratch/<effort>/issues/` for files that are open, unblocked, and unclaimed; first by number wins.
-- **Claim**: set `Status: claimed` and save before any work.
-- **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then add a context pointer (gist + link) under the `## Decisions so far` heading in `map.md`.
+- **Map**: `create --title "..." --label wayfinder:map`.
+- **Child**: `create --parent <map> ...`, with the question in the body.
+- **Blocking**: `block <blocker> <blocked>`. A child is unblocked when every ID in
+  its `blocked_by` is `closed`.
+- **Frontier**: `frontier --map <map>` lists the open, unblocked, unclaimed
+  children.
+- **Claim**: `edit <ID> --assignee <who>` before any work.
+- **Resolve**: append the answer with `comment`, then `close <ID>`.
