@@ -35,6 +35,7 @@ BOARD_BASENAME = "board.base"
 ISSUES_BASENAME = "issues.base"
 
 COMMENTS_HEADING = "## Comments"
+WAYFINDER_LABEL = "wayfinder:map"
 ISSUE_ID_PATTERN = re.compile(r"^(?P<prefix>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*)-(?P<number>\d+)$")
 COMMENT_SEPARATOR = "\u2014"
 
@@ -625,7 +626,18 @@ def render_issue_note(parser, issue):
     if body:
         parts.append("\n%s\n" % body)
     parts.append("\n%s\n" % COMMENTS_HEADING)
+    for comment in issue.get("comments") or []:
+        heading = comment["date"]
+        if comment["author"]:
+            heading = "%s %s %s" % (heading, COMMENT_SEPARATOR, comment["author"])
+        parts.append("\n### %s\n\n%s\n" % (heading, comment["body"]))
     return "".join(parts)
+
+
+def write_issue_note(context, issue):
+    """Rewrite one issue's note in place, through the chokepoint."""
+    target = context.resolve(issue["path"])
+    target.write_text(render_issue_note(context.parser, issue), encoding="utf-8")
 
 
 def _replace_section(text, heading, body):
@@ -895,6 +907,79 @@ def cmd_list(args, context):
     return EXIT_OK
 
 
+def cmd_block(args, context):
+    blocker = find_issue(context, args.blocker)
+    blocked = find_issue(context, args.blocked)
+    if blocker["id"].upper() == blocked["id"].upper():
+        raise TrackerError(
+            "refusing to record %s as blocking itself" % blocked["id"]
+        )
+    if blocker["id"].upper() not in [value.upper() for value in blocked["blocked_by"]]:
+        blocked["blocked_by"] = blocked["blocked_by"] + [blocker["id"]]
+        blocked["updated"] = _today()
+        write_issue_note(context, blocked)
+    sys.stdout.write("%s\n" % blocked["id"])
+    return EXIT_OK
+
+
+def cmd_unblock(args, context):
+    blocker = find_issue(context, args.blocker)
+    blocked = find_issue(context, args.blocked)
+    remaining = [
+        value
+        for value in blocked["blocked_by"]
+        if value.upper() != blocker["id"].upper()
+    ]
+    if len(remaining) == len(blocked["blocked_by"]):
+        return EXIT_OK
+    blocked["blocked_by"] = remaining
+    blocked["updated"] = _today()
+    write_issue_note(context, blocked)
+    sys.stdout.write("%s\n" % blocked["id"])
+    return EXIT_OK
+
+
+def _blockers_satisfied(issue, by_id):
+    """True when every blocker exists and is closed. A dangling blocker holds work back."""
+    for blocker_id in issue["blocked_by"]:
+        blocker = by_id.get(blocker_id.upper())
+        if blocker is None or blocker["state"] != "closed":
+            return False
+    return True
+
+
+def cmd_frontier(args, context):
+    map_issue = find_issue(context, args.map)
+    if WAYFINDER_LABEL not in map_issue["labels"]:
+        raise TrackerError(
+            "issue %s is not a map: it does not carry the %s label"
+            % (map_issue["id"], WAYFINDER_LABEL)
+        )
+
+    issues = collect_issues(context)
+    by_id = {issue["id"].upper(): issue for issue in issues}
+    selected = [
+        issue
+        for issue in issues
+        if (issue["parent"] or "").upper() == map_issue["id"].upper()
+        and issue["state"] == "open"
+        and not issue["assignee"]
+        and _blockers_satisfied(issue, by_id)
+    ]
+
+    if args.json:
+        payload = [
+            {key: value for key, value in issue.items() if key not in ("body", "comments")}
+            for issue in selected
+        ]
+        sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        return EXIT_OK
+
+    for issue in selected:
+        sys.stdout.write("%s  %s\n" % (issue["id"], issue["title"]))
+    return EXIT_OK
+
+
 def _relative_tracker_root(context):
     try:
         return context.tracker_root.relative_to(context.vault).as_posix()
@@ -915,11 +1000,14 @@ def cmd_commands(args, context):
 
 
 COMMANDS = {
+    "block": cmd_block,
     "commands": cmd_commands,
     "create": cmd_create,
+    "frontier": cmd_frontier,
     "init": cmd_init,
     "info": cmd_info,
     "list": cmd_list,
+    "unblock": cmd_unblock,
     "view": cmd_view,
 }
 
@@ -1009,6 +1097,38 @@ def build_parser():
     list_parser.add_argument("--assignee", help="only issues held by this assignee")
     list_parser.add_argument("--json", action="store_true", help="emit JSON")
     list_parser.set_defaults(handler=cmd_list)
+
+    block_parser = subparsers.add_parser(
+        "block", help="record that one issue must close before another can start"
+    )
+    block_parser.add_argument(
+        "blocker", metavar="BLOCKER", help="issue ID that must close first"
+    )
+    block_parser.add_argument(
+        "blocked", metavar="BLOCKED", help="issue ID held back until then"
+    )
+    block_parser.set_defaults(handler=cmd_block)
+
+    unblock_parser = subparsers.add_parser(
+        "unblock", help="remove a blocking edge; a no-op when it is absent"
+    )
+    unblock_parser.add_argument(
+        "blocker", metavar="BLOCKER", help="issue ID that no longer blocks"
+    )
+    unblock_parser.add_argument(
+        "blocked", metavar="BLOCKED", help="issue ID that stops being held back"
+    )
+    unblock_parser.set_defaults(handler=cmd_unblock)
+
+    frontier_parser = subparsers.add_parser(
+        "frontier",
+        help="list the open, unblocked, unassigned children of a map",
+    )
+    frontier_parser.add_argument(
+        "--map", required=True, metavar="ID", help="the map issue ID, e.g. OIT-1"
+    )
+    frontier_parser.add_argument("--json", action="store_true", help="emit JSON")
+    frontier_parser.set_defaults(handler=cmd_frontier)
 
     return parser
 
