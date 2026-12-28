@@ -240,6 +240,22 @@ class ArchiveCommandsAreRegistered(ArchiveCase):
         self.assertEqual(names, sorted(names), "the table must be listed in a stable order")
 
 
+class ArchiveClosedRequiresAnIndexNote(VaultCase):
+    """`archive --closed` sweeps the tracker, so it refuses a folder that is not one."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_config(tracker_root="tracker")
+        (self.vault / "tracker").mkdir()
+
+    def test_archive_closed_refuses_a_folder_with_no_index_note(self):
+        result = self.run_cli("archive", "--closed", env=self.cli_env)
+
+        self.assertEqual(result.returncode, 1, result)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("index note", result.stderr)
+
+
 class ArchiveMovesAClosedNote(ArchiveCase):
     def test_archive_moves_the_note_and_reports_the_new_path(self):
         issue_id = self.make("Finished work", body="The body explains the work.")

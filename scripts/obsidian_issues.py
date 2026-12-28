@@ -392,13 +392,21 @@ def resolve_vault(repo_root, explicit=None):
     )
 
 
-def resolve_tracker_root(repo_root, explicit_vault=None):
-    """Resolve the tracker root once, and refuse one that is the vault root."""
-    config = load_committed_config(repo_root)
+def resolve_tracker_root(repo_root, explicit_vault=None, tracker_relative=None):
+    """Resolve the tracker root once, and refuse one that is the vault root.
+
+    `tracker_relative` overrides the committed config, which is what `init` needs:
+    it runs before a config exists, so its tracker root arrives as a flag.
+    """
+    if tracker_relative is None:
+        config = load_committed_config(repo_root)
+        tracker_relative = config["tracker_root"]
+    else:
+        config = {"tracker_root": tracker_relative}
     vault = resolve_vault(repo_root, explicit_vault)
     if not vault.is_dir():
         raise NotFoundError("vault %s is not a directory" % vault)
-    tracker_root = resolve_within(vault, config["tracker_root"])
+    tracker_root = resolve_within(vault, tracker_relative)
     if tracker_root == vault:
         raise TrackerError(
             "refusing a tracker root that resolves to the vault root (%s); "
@@ -469,12 +477,21 @@ def render_index_note(prefix, created):
     )
 
 
+def _base_preamble(tracker_relative, extra_filters=()):
+    """The `filters:` block both shipped views share, scoped to `issues/`."""
+    folder = (
+        "%s/%s" % (tracker_relative, ISSUES_DIRNAME)
+        if tracker_relative
+        else ISSUES_DIRNAME
+    )
+    lines = ["filters:\n", "  and:\n", '    - file.inFolder("%s")\n' % folder]
+    for extra in extra_filters:
+        lines.append("    - %s\n" % extra)
+    return "".join(lines)
+
+
 def render_board_base(tracker_relative):
-    folder = "%s/%s" % (tracker_relative, ISSUES_DIRNAME) if tracker_relative else ISSUES_DIRNAME
-    return (
-        "filters:\n"
-        "  and:\n"
-        '    - file.inFolder("%s")\n'
+    return _base_preamble(tracker_relative) + (
         "views:\n"
         "  - type: kanban\n"
         "    name: Board\n"
@@ -488,17 +505,12 @@ def render_board_base(tracker_relative):
         "      - file.name\n"
         "      - note.title\n"
         "      - note.labels\n"
-        "      - note.assignee\n" % folder
+        "      - note.assignee\n"
     )
 
 
 def render_issues_base(tracker_relative):
-    folder = "%s/%s" % (tracker_relative, ISSUES_DIRNAME) if tracker_relative else ISSUES_DIRNAME
-    return (
-        "filters:\n"
-        "  and:\n"
-        '    - file.inFolder("%s")\n'
-        '    - note.state == "open"\n'
+    return _base_preamble(tracker_relative, ('note.state == "open"',)) + (
         "views:\n"
         "  - type: table\n"
         "    name: Open issues\n"
@@ -512,7 +524,7 @@ def render_issues_base(tracker_relative):
         "      - note.updated\n"
         "    sort:\n"
         "      - property: note.created\n"
-        "        direction: ASC\n" % folder
+        "        direction: ASC\n"
     )
 
 
@@ -549,6 +561,25 @@ def _dedupe(values):
 
 def _issue_relative(dirname, issue_id):
     return "%s/%s.md" % (dirname, issue_id)
+
+
+#: The frontmatter schema: one key per property, with the coercion each key needs
+#: on read. `_frontmatter_mapping` writes exactly these keys, in this order, and
+#: `load_issue` and `cmd_create` both build their record from the same list.
+FRONTMATTER_FIELDS = (
+    ("id", _as_text),
+    ("title", lambda value: _as_text(value) or ""),
+    ("state", lambda value: _as_text(value) or "open"),
+    ("labels", _as_list),
+    ("created", _as_text),
+    ("updated", _as_text),
+    ("closed", _as_text),
+    ("parent", _as_text),
+    ("blocked_by", _as_list),
+    ("assignee", _as_text),
+)
+
+FRONTMATTER_KEYS = tuple(key for key, _coerce in FRONTMATTER_FIELDS)
 
 
 def _scan_issue_paths(context, dirname):
@@ -629,26 +660,23 @@ def load_issue(context, relative, path):
     """Read one note into an issue record, or None when it carries no `id`."""
     text = Path(path).read_text(encoding="utf-8")
     frontmatter = context.parser.loads(text)
-    issue_id = _as_text(frontmatter.get("id"))
-    if issue_id is None:
+    record = {
+        key: coerce(frontmatter.get(key)) for key, coerce in FRONTMATTER_FIELDS
+    }
+    if record["id"] is None:
         return None
     _block, raw_body = split_frontmatter(text)
     body, comments = split_comments(raw_body)
-    body = body.strip("\n")
+    record["path"] = relative
+    record["body"] = body.strip("\n")
+    record["comments"] = comments
+    return record
+
+
+def _issue_projection(issue):
+    """One issue as JSON: every property, without the body or the parsed comments."""
     return {
-        "id": issue_id,
-        "title": _as_text(frontmatter.get("title")) or "",
-        "state": _as_text(frontmatter.get("state")) or "open",
-        "labels": _as_list(frontmatter.get("labels")),
-        "created": _as_text(frontmatter.get("created")),
-        "updated": _as_text(frontmatter.get("updated")),
-        "closed": _as_text(frontmatter.get("closed")),
-        "parent": _as_text(frontmatter.get("parent")),
-        "blocked_by": _as_list(frontmatter.get("blocked_by")),
-        "assignee": _as_text(frontmatter.get("assignee")),
-        "path": relative,
-        "body": body,
-        "comments": comments,
+        key: value for key, value in issue.items() if key not in ("body", "comments")
     }
 
 
@@ -686,36 +714,31 @@ def find_issue(context, raw_id):
 
 
 def next_issue_number(context, prefix):
-    """Maximum existing number for `prefix` across issues/ and archive/, plus one."""
+    """Maximum existing number for `prefix` across issues/ and archive/, plus one.
+
+    The number is read from each note's `id` property, not from its filename, so a
+    note named `notes.md` that records `id: OIT-7` still holds number 7. The
+    filename is kept as a second candidate so a note whose frontmatter is missing
+    its `id` cannot have its number recycled either.
+    """
     pattern = re.compile(r"^%s-(\d+)$" % re.escape(prefix))
     highest = 0
     for dirname in (ISSUES_DIRNAME, ARCHIVE_DIRNAME):
-        folder = context.resolve(dirname)
-        if not folder.is_dir():
-            continue
-        for entry in folder.iterdir():
-            if entry.suffix != ".md":
-                continue
-            match = pattern.match(entry.stem)
-            if match:
-                highest = max(highest, int(match.group(1)))
+        for relative, path in _scan_issue_paths(context, dirname):
+            candidates = [Path(relative).stem]
+            recorded = _as_text(context.read_frontmatter(path).get("id"))
+            if recorded:
+                candidates.append(recorded)
+            for candidate in candidates:
+                match = pattern.match(candidate)
+                if match:
+                    highest = max(highest, int(match.group(1)))
     return highest + 1
 
 
 def _frontmatter_mapping(issue):
     """The frontmatter schema, in one place, in a stable key order."""
-    return {
-        "id": issue["id"],
-        "title": issue["title"],
-        "state": issue["state"],
-        "labels": issue["labels"],
-        "created": issue["created"],
-        "updated": issue["updated"],
-        "closed": issue["closed"],
-        "parent": issue["parent"],
-        "blocked_by": issue["blocked_by"],
-        "assignee": issue["assignee"],
-    }
+    return {key: issue[key] for key in FRONTMATTER_KEYS}
 
 
 def render_issue_note(parser, issue, comments_tail=None):
@@ -753,12 +776,6 @@ def write_issue_frontmatter(context, issue):
         "---\n%s---\n%s" % (context.parser.dumps(_frontmatter_mapping(issue)), body),
         encoding="utf-8",
     )
-
-
-def write_issue_note(context, issue):
-    """Rewrite one issue's note in place, through the chokepoint."""
-    target = context.resolve(issue["path"])
-    target.write_text(render_issue_note(context.parser, issue), encoding="utf-8")
 
 
 def _replace_section(text, heading, body):
@@ -832,6 +849,22 @@ def ensure_gitignore_entry(repo_root):
     path.write_text(existing + prefix + entry + "\n", encoding="utf-8")
 
 
+def _recorded_repo_slug(repo_root):
+    """The repo slug already recorded in the committed config, or None.
+
+    `init` runs before a config exists and its context carries only the tracker
+    root, so the slug is read back from the file rather than from the context.
+    """
+    path = Path(repo_root) / CONFIG_FILENAME
+    if not path.is_file():
+        return None
+    config = read_json_file(path, "tracker config")
+    if not isinstance(config, dict):
+        raise TrackerError("tracker config at %s must be a JSON object" % path)
+    slug = config.get("repo_slug")
+    return slug if isinstance(slug, str) and slug.strip() else None
+
+
 def cmd_init(args, context):
     prefix = args.prefix.strip()
     if not prefix or not prefix.isupper() or not prefix.replace("-", "").isalnum():
@@ -869,11 +902,16 @@ def cmd_init(args, context):
             target.write_text(renderer(tracker_relative), encoding="utf-8")
 
     config_path = context.repo_root / CONFIG_FILENAME
+    repo_slug = (
+        args.repo_slug
+        if args.repo_slug is not None
+        else _recorded_repo_slug(context.repo_root) or ""
+    )
     config_path.write_text(
         json.dumps(
             {
                 "tracker_root": context.config["tracker_root"],
-                "repo_slug": args.repo_slug or context.config.get("repo_slug") or "",
+                "repo_slug": repo_slug,
             },
             indent=2,
         )
@@ -918,7 +956,7 @@ def cmd_create(args, context):
 
     issue_id = "%s-%d" % (prefix, next_issue_number(context, prefix))
     today = _today()
-    issue = {
+    properties = {
         "id": issue_id,
         "title": title,
         "state": "open",
@@ -929,8 +967,9 @@ def cmd_create(args, context):
         "parent": _as_text(args.parent),
         "blocked_by": _dedupe(args.blocked_by or []),
         "assignee": _as_text(args.assignee),
-        "body": args.body or "",
     }
+    issue = {key: properties[key] for key in FRONTMATTER_KEYS}
+    issue["body"] = args.body or ""
 
     relative = _issue_relative(ISSUES_DIRNAME, issue_id)
     target = context.resolve(relative)
@@ -1070,6 +1109,7 @@ def _requested_state(args):
 
 
 def cmd_list(args, context):
+    context.require_index_note()
     state = _requested_state(args)
     label = (args.label or "").strip()
     parent = (args.parent or "").strip().upper()
@@ -1088,10 +1128,7 @@ def cmd_list(args, context):
         selected.append(issue)
 
     if args.json:
-        payload = [
-            {key: value for key, value in issue.items() if key not in ("body", "comments")}
-            for issue in selected
-        ]
+        payload = [_issue_projection(issue) for issue in selected]
         sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
         return EXIT_OK
 
@@ -1126,6 +1163,12 @@ def cmd_close(args, context):
 
 def cmd_reopen(args, context):
     issue = find_issue(context, args.issue_id)
+    if issue["location"] == ARCHIVE_DIRNAME:
+        raise TrackerError(
+            "refusing to reopen %s: it is archived, and reopening it in place would "
+            "leave the index note and 'list' disagreeing; run '%s unarchive %s' first"
+            % (issue["id"], PROGRAM, issue["id"])
+        )
     if issue["state"] == "open" and issue["closed"] is None:
         sys.stdout.write("%s\n" % issue["id"])
         return EXIT_OK
@@ -1162,6 +1205,7 @@ def cmd_archive(args, context):
     if args.closed:
         if args.issue_id:
             raise TrackerError("archive takes an issue ID or --closed, not both")
+        context.require_index_note()
         targets = [
             issue
             for issue in collect_issues(context)
@@ -1258,7 +1302,7 @@ def cmd_block(args, context):
     if blocker["id"].upper() not in [value.upper() for value in blocked["blocked_by"]]:
         blocked["blocked_by"] = blocked["blocked_by"] + [blocker["id"]]
         blocked["updated"] = _today()
-        write_issue_note(context, blocked)
+        write_issue_frontmatter(context, blocked)
     sys.stdout.write("%s\n" % blocked["id"])
     return EXIT_OK
 
@@ -1275,7 +1319,7 @@ def cmd_unblock(args, context):
         return EXIT_OK
     blocked["blocked_by"] = remaining
     blocked["updated"] = _today()
-    write_issue_note(context, blocked)
+    write_issue_frontmatter(context, blocked)
     sys.stdout.write("%s\n" % blocked["id"])
     return EXIT_OK
 
@@ -1309,10 +1353,7 @@ def cmd_frontier(args, context):
     ]
 
     if args.json:
-        payload = [
-            {key: value for key, value in issue.items() if key not in ("body", "comments")}
-            for issue in selected
-        ]
+        payload = [_issue_projection(issue) for issue in selected]
         sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
         return EXIT_OK
 
@@ -1329,8 +1370,6 @@ def _relative_tracker_root(context):
 
 
 def _today():
-    import datetime
-
     return datetime.date.today().isoformat()
 
 
@@ -1596,16 +1635,9 @@ def main(argv=None):
         if args.command == "commands":
             context = Context(repo_root, None, None, {}, parser_impl)
         elif args.command == "init":
-            config = {"tracker_root": args.tracker_root}
-            vault = resolve_vault(repo_root, args.vault)
-            if not vault.is_dir():
-                raise NotFoundError("vault %s is not a directory" % vault)
-            tracker_root = resolve_within(vault, args.tracker_root)
-            if tracker_root == vault:
-                raise TrackerError(
-                    "refusing a tracker root that resolves to the vault root (%s); "
-                    "the tracker must be confined to a folder inside the vault" % vault
-                )
+            vault, tracker_root, config = resolve_tracker_root(
+                repo_root, args.vault, args.tracker_root
+            )
             context = Context(repo_root, vault, tracker_root, config, parser_impl)
         else:
             vault, tracker_root, config = resolve_tracker_root(repo_root)

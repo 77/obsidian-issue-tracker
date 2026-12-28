@@ -13,15 +13,23 @@ Run the CLI from the repo root:
 python3 scripts/obsidian_issues.py <command> [options]
 ```
 
-- The committed `.obsidian-issues.json` records the tracker root and the repo slug.
+- `init` creates the committed `.obsidian-issues.json`, which records the tracker
+  root and the repo slug, and appends the gitignored `.obsidian-issues.local.json`
+  to `.gitignore`. Neither file is in the tree before the first `init`.
 - The vault location comes from `OBSIDIAN_ISSUES_VAULT`, or from the gitignored
   `.obsidian-issues.local.json` when that variable is unset.
 - Neither file records an absolute vault path, and neither should. The vault lives
   wherever the human keeps it; the tracker is reached by name, not by path.
 
-Every path the CLI touches is resolved against the tracker root and refused if it
-leaves it (ADR 0007). Traversal, absolute paths, and symlinks pointing out exit
+Every path inside the tracker is resolved against the tracker root and refused if
+it leaves it (ADR 0007). Traversal, absolute paths, and symlinks pointing out exit
 non-zero and write nothing.
+
+The one documented exception is the repo root, not the tracker root: `init` writes
+`.obsidian-issues.json`, reads `.obsidian-issues.local.json`, and appends
+`.obsidian-issues.local.json` to `.gitignore`, all at the repo root as the spec
+mandates. Those three are the only paths outside the tracker root the CLI touches,
+and none of them is inside the vault.
 
 ## Divergence from the local-markdown template
 
@@ -72,7 +80,17 @@ identifies a tracker root.
 | `frontier`                | List a map's open, unblocked, unclaimed children           |
 
 Every read command accepts `--json`. Exit codes are meaningful: zero on success,
-non-zero on any refusal or not-found, with the message on stderr.
+`1` when the issue or the tracker is not found, `2` on a refusal, with the message
+on stderr.
+
+`reopen` refuses an archived issue: reopening it in place would leave the index
+note and `list` disagreeing, so run `unarchive` first.
+
+`info` and `commands` are meta commands: `info` reports the resolved tracker root
+and the index note's properties, and `commands` lists the command table without
+needing a tracker at all. Both are deliberate additions to the spec's command
+surface, as are the global `--repo-root` flag, `init --vault`, `init --created`,
+and `create --assignee`.
 
 ## When a skill says "publish to the issue tracker"
 
@@ -98,8 +116,15 @@ Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each
 - **Map**: `create --title "..." --label wayfinder:map`.
 - **Child**: `create --parent <map> ...`, with the question in the body.
 - **Blocking**: `block <blocker> <blocked>`. A child is unblocked when every ID in
-  its `blocked_by` is `closed`.
+  its `blocked_by` exists and is `closed`; a blocker ID that names no issue is
+  dangling and holds the child back.
 - **Frontier**: `frontier --map <map>` lists the open, unblocked, unclaimed
   children.
 - **Claim**: `edit <ID> --assignee <who>` before any work.
 - **Resolve**: append the answer with `comment`, then `close <ID>`.
+
+## Out of scope here
+
+Enabling the official Obsidian CLI for a vault at setup time (user stories 51–52)
+lives in the separate skills repository, not in this tracker. This repo neither
+shells out to that CLI nor documents its enablement (ADR 0006).

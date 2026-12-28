@@ -13,3 +13,5 @@ The vault is the human's whole working memory: years of notes, daily entries, an
 ## Consequences
 
 Path resolution is a single chokepoint, and the acceptance suite includes a test that drives every command with an escaping path (`../`, an absolute path outside the root, and a symlink pointing out) and asserts a non-zero exit with nothing written. The tracker root itself must be resolved once at startup, so a config pointing at the vault root is refused rather than silently granting the whole vault.
+
+One exception is documented rather than enforced: the repo root, not the tracker root, holds `.obsidian-issues.json`, `.obsidian-issues.local.json`, and the `.gitignore` append that `init` performs. The spec mandates those three files at the repo root, and none of them is inside the vault, so the chokepoint does not cover them. Every path inside the tracker still goes through it.

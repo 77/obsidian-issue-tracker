@@ -4,7 +4,9 @@
 Run it with `python3 scripts/demo_obsidian_issues.py`, then open the printed
 vault folder in Obsidian: `board.base` renders the board and `issues.base` the
 table. Nothing here is mocked; every step shells out to the real CLI, so the
-demo doubles as a smoke test of the whole command surface.
+demo doubles as a smoke test of the commands it drives: `init`, `create`,
+`comment`, `close`, `archive`, `frontier`, and `list`. The rest of the command
+surface is covered by the acceptance suite, not by this script.
 
 Standard library only.
 """

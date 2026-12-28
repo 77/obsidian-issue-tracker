@@ -111,6 +111,56 @@ class BlockRecordsAnEdge(BlockingCase):
         self.assertEqual(self.view("OIT-1")["blocked_by"], [])
 
 
+class BlockAndUnblockPreserveTheNoteBody(BlockingCase):
+    """A blocking edge is a frontmatter change; nothing below the fence may move."""
+
+    PREAMBLE = (
+        "\n## Comments\n"
+        "\n"
+        "A preamble the human wrote above the first comment.\n"
+        "\n"
+        "### 2026-12-28 \u2014 david\n"
+        "\n"
+        "A decision recorded on the issue.\n"
+        "\n"
+        "### A subheading inside the comment body\n"
+        "\n"
+        "More of the same comment.\n"
+    )
+
+    def setUp(self):
+        super().setUp()
+        self.create("The blocker")
+        self.create("The blocked", "--body", "The body explains the work.")
+        self.note = self.root / "issues" / "OIT-2.md"
+        self.note.write_text(
+            self.note.read_text(encoding="utf-8") + self.PREAMBLE, encoding="utf-8"
+        )
+
+    def body_after_the_fence(self):
+        return self.note.read_text(encoding="utf-8").split("---\n", 2)[2]
+
+    def test_block_leaves_the_body_and_the_comments_byte_for_byte(self):
+        before = self.body_after_the_fence()
+
+        result = self.run_cli("block", "OIT-1", "OIT-2", env=self.cli_env)
+
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual(self.body_after_the_fence(), before)
+        self.assertEqual(self.view("OIT-2")["blocked_by"], ["OIT-1"])
+
+    def test_unblock_leaves_the_body_and_the_comments_byte_for_byte(self):
+        blocked = self.run_cli("block", "OIT-1", "OIT-2", env=self.cli_env)
+        self.assertEqual(blocked.returncode, 0, blocked)
+        before = self.body_after_the_fence()
+
+        result = self.run_cli("unblock", "OIT-1", "OIT-2", env=self.cli_env)
+
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual(self.body_after_the_fence(), before)
+        self.assertEqual(self.view("OIT-2")["blocked_by"], [])
+
+
 class UnblockRemovesAnEdge(BlockingCase):
     def setUp(self):
         super().setUp()

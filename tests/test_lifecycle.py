@@ -175,6 +175,43 @@ class ReopenReturnsItToOpen(LifecycleCase):
         self.assertEqual(len(issue["comments"]), 1)
 
 
+class ReopenRefusesAnArchivedIssue(LifecycleCase):
+    """Reopening an archived note in place would desync the index from `list`."""
+
+    def setUp(self):
+        super().setUp()
+        self.issue_id = self.make("Finished work")
+        self.run_cli("close", self.issue_id, env=self.cli_env)
+        archived = self.run_cli("archive", self.issue_id, env=self.cli_env)
+        self.assertEqual(archived.returncode, 0, archived)
+
+    def test_reopen_of_an_archived_issue_is_refused(self):
+        before = self.snapshot(self.root)
+
+        result = self.run_cli("reopen", self.issue_id, env=self.cli_env)
+
+        self.assertEqual(result.returncode, 2, result)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("unarchive", result.stderr)
+        self.assertEqual(self.snapshot(self.root), before, "nothing may be written")
+        self.assertTrue(
+            (self.root / "archive" / ("%s.md" % self.issue_id)).is_file(),
+            "the note must stay where it is",
+        )
+
+    def test_the_refusal_leaves_the_index_and_list_agreeing(self):
+        refused = self.run_cli("reopen", self.issue_id, env=self.cli_env)
+        self.assertEqual(refused.returncode, 2, refused)
+
+        _open_section, archived_section = self.index_sections()
+        listing = self.run_cli("list", "--state", "all", env=self.cli_env)
+
+        self.assertEqual(listing.returncode, 0, listing)
+        self.assertIn("[[%s]]" % self.issue_id, archived_section)
+        self.assertIn(self.issue_id, listing.stdout)
+        self.assertEqual(self.view(self.issue_id)["state"], "closed")
+
+
 class LabelAddAppendsWithoutDuplicating(LifecycleCase):
     def test_label_add_appends_to_the_existing_labels(self):
         issue_id = self.make("Triage me", labels=["needs-triage"])

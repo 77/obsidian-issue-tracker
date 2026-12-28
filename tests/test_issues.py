@@ -1,6 +1,6 @@
 """Acceptance tests for `create`, `view`, and `list` (ticket 02)."""
 
-from support import VaultCase
+from support import VaultCase, json_of
 
 
 class CreateWritesAnIssueNote(VaultCase):
@@ -43,7 +43,7 @@ class CreateWritesAnIssueNote(VaultCase):
         view = self.run_cli("view", "OIT-1", "--json", env=self.cli_env)
 
         self.assertEqual(view.returncode, 0, view)
-        issue = self._json(view)
+        issue = json_of(view)
         self.assertEqual(issue["id"], "OIT-1")
         self.assertEqual(issue["title"], "Schema check")
         self.assertEqual(issue["state"], "open")
@@ -54,11 +54,6 @@ class CreateWritesAnIssueNote(VaultCase):
         self.assertIsNone(issue["parent"])
         self.assertEqual(issue["blocked_by"], [])
         self.assertIsNone(issue["assignee"])
-
-    def _json(self, result):
-        import json
-
-        return json.loads(result.stdout)
 
 
 class CreateTakesMetadataInOneInvocation(VaultCase):
@@ -95,7 +90,7 @@ class CreateTakesMetadataInOneInvocation(VaultCase):
         self.assertEqual(result.stdout.strip(), "OIT-3")
         view = self.run_cli("view", "OIT-3", "--json", env=self.cli_env)
         self.assertEqual(view.returncode, 0, view)
-        issue = self._json(view)
+        issue = json_of(view)
         self.assertEqual(issue["labels"], ["ready-for-agent", "wayfinder:map"])
         self.assertEqual(issue["parent"], "OIT-1")
         self.assertEqual(issue["blocked_by"], ["OIT-2"])
@@ -108,11 +103,6 @@ class CreateTakesMetadataInOneInvocation(VaultCase):
         self.assertNotEqual(result.returncode, 0, result)
         self.assertIn("title", result.stderr)
         self.assertEqual(list((self.root / "issues").glob("*.md")), [])
-
-    def _json(self, result):
-        import json
-
-        return json.loads(result.stdout)
 
 
 class IssueIdAllocation(VaultCase):
@@ -150,6 +140,38 @@ class IssueIdAllocation(VaultCase):
 
         self.assertEqual(result.returncode, 0, result)
         self.assertEqual(result.stdout.strip(), "OIT-2")
+
+    def test_a_note_named_differently_still_counts_its_id(self):
+        hand = self.root / "issues" / "notes.md"
+        hand.write_text(
+            "---\nid: OIT-1\ntitle: Hand written\nstate: open\n---\n\nBy hand.\n",
+            encoding="utf-8",
+        )
+
+        result = self.run_cli("create", "--title", "Next", env=self.cli_env)
+
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual(
+            result.stdout.strip(),
+            "OIT-2",
+            "the id property, not the filename, is what allocates the next number",
+        )
+        self.assertIn("By hand.", hand.read_text(encoding="utf-8"))
+
+    def test_the_highest_id_property_wins_across_both_folders(self):
+        (self.root / "archive" / "notes.md").write_text(
+            "---\nid: OIT-5\ntitle: Archived by hand\nstate: closed\n---\n\nBy hand.\n",
+            encoding="utf-8",
+        )
+        (self.root / "issues" / "OIT-2.md").write_text(
+            "---\nid: OIT-2\ntitle: Named by hand\nstate: open\n---\n\nBy hand.\n",
+            encoding="utf-8",
+        )
+
+        result = self.run_cli("create", "--title", "Next", env=self.cli_env)
+
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual(result.stdout.strip(), "OIT-6")
 
 
 class IndexNoteListsStayCurrent(VaultCase):
@@ -244,7 +266,7 @@ class ViewPrintsOneIssue(VaultCase):
         result = self.run_cli("view", "OIT-1", "--json", env=self.cli_env)
 
         self.assertEqual(result.returncode, 0, result)
-        issue = self._json(result)
+        issue = json_of(result)
         self.assertEqual(issue["id"], "OIT-1")
         self.assertEqual(issue["title"], "Pick up the work")
         self.assertEqual(issue["body"], "The body explains the work.")
@@ -259,7 +281,7 @@ class ViewPrintsOneIssue(VaultCase):
         result = self.run_cli("view", "oit-1", "--json", env=self.cli_env)
 
         self.assertEqual(result.returncode, 0, result)
-        self.assertEqual(self._json(result)["id"], "OIT-1")
+        self.assertEqual(json_of(result)["id"], "OIT-1")
 
     def test_an_unknown_id_exits_non_zero_with_a_clear_message(self):
         result = self.run_cli("view", "OIT-99", env=self.cli_env)
@@ -267,11 +289,6 @@ class ViewPrintsOneIssue(VaultCase):
         self.assertNotEqual(result.returncode, 0, result)
         self.assertEqual(result.stdout, "")
         self.assertIn("OIT-99", result.stderr)
-
-    def _json(self, result):
-        import json
-
-        return json.loads(result.stdout)
 
 
 class ListShowsWhatIsInFlight(VaultCase):
@@ -357,7 +374,7 @@ class ListShowsWhatIsInFlight(VaultCase):
         result = self.run_cli("list", "--json", env=self.cli_env)
 
         self.assertEqual(result.returncode, 0, result)
-        issues = self._json(result)
+        issues = json_of(result)
         self.assertIsInstance(issues, list)
         self.assertEqual([issue["id"] for issue in issues], ["OIT-1", "OIT-2"])
         self.assertEqual(issues[0]["title"], "Open one")
@@ -368,7 +385,7 @@ class ListShowsWhatIsInFlight(VaultCase):
         result = self.run_cli("list", "--json", "--state", "closed", env=self.cli_env)
 
         self.assertEqual(result.returncode, 0, result)
-        self.assertEqual([issue["id"] for issue in self._json(result)], ["OIT-3"])
+        self.assertEqual([issue["id"] for issue in json_of(result)], ["OIT-3"])
 
     def test_an_empty_list_is_success_with_no_rows(self):
         result = self.run_cli("list", "--label", "no-such-label", env=self.cli_env)
@@ -382,12 +399,27 @@ class ListShowsWhatIsInFlight(VaultCase):
         )
 
         self.assertEqual(result.returncode, 0, result)
-        self.assertEqual(self._json(result), [])
+        self.assertEqual(json_of(result), [])
 
-    def _json(self, result):
-        import json
 
-        return json.loads(result.stdout)
+class ListRequiresAnIndexNote(VaultCase):
+    """`list` reads the tracker, so it refuses a folder that is not one."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_config(tracker_root="tracker")
+        (self.vault / "tracker").mkdir()
+
+    def assert_refused(self, result):
+        self.assertEqual(result.returncode, 1, result)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("index note", result.stderr)
+
+    def test_list_refuses_a_folder_with_no_index_note(self):
+        self.assert_refused(self.run_cli("list", env=self.cli_env))
+
+    def test_list_json_refuses_a_folder_with_no_index_note(self):
+        self.assert_refused(self.run_cli("list", "--json", env=self.cli_env))
 
 
 class CreateStaysInsideTheTrackerRoot(VaultCase):

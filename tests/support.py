@@ -3,6 +3,8 @@
 Every test drives the real CLI as a subprocess against a throwaway vault in a
 temporary directory. Nothing here imports the module under test, so the suite
 can only observe the file contract: exit code, stdout, stderr, and files on disk.
+The one place the suite loads the module (`tests/test_parser.py`'s import probe)
+does so in a separate subprocess, so this harness still never sees its internals.
 """
 
 import json
@@ -64,6 +66,11 @@ class CliResult:
             self.stdout,
             self.stderr,
         )
+
+
+def json_of(result):
+    """Parse one CLI run's stdout as JSON, so a test never repeats the import."""
+    return json.loads(result.stdout)
 
 
 class VaultCase(unittest.TestCase):

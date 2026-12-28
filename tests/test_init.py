@@ -50,6 +50,64 @@ class InitCreatesTrackerLayout(VaultCase):
             "the vault's absolute path must never be committed",
         )
 
+    def test_re_running_init_without_the_slug_keeps_the_recorded_one(self):
+        first = self.run_cli(
+            "init",
+            "--vault",
+            str(self.vault),
+            "--tracker-root",
+            "tracker",
+            "--prefix",
+            "OIT",
+            "--repo-slug",
+            "obsidian/issue_tracker",
+        )
+        self.assertEqual(first.returncode, 0, first)
+
+        second = self.run_cli(
+            "init",
+            "--vault",
+            str(self.vault),
+            "--tracker-root",
+            "tracker",
+            "--prefix",
+            "OIT",
+        )
+
+        self.assertEqual(second.returncode, 0, second)
+        config = json.loads((self.repo / CONFIG_FILENAME).read_text(encoding="utf-8"))
+        self.assertEqual(config["repo_slug"], "obsidian/issue_tracker")
+
+    def test_re_running_init_with_a_new_slug_replaces_the_recorded_one(self):
+        first = self.run_cli(
+            "init",
+            "--vault",
+            str(self.vault),
+            "--tracker-root",
+            "tracker",
+            "--prefix",
+            "OIT",
+            "--repo-slug",
+            "obsidian/issue_tracker",
+        )
+        self.assertEqual(first.returncode, 0, first)
+
+        second = self.run_cli(
+            "init",
+            "--vault",
+            str(self.vault),
+            "--tracker-root",
+            "tracker",
+            "--prefix",
+            "OIT",
+            "--repo-slug",
+            "obsidian/renamed",
+        )
+
+        self.assertEqual(second.returncode, 0, second)
+        config = json.loads((self.repo / CONFIG_FILENAME).read_text(encoding="utf-8"))
+        self.assertEqual(config["repo_slug"], "obsidian/renamed")
+
     def test_init_gitignores_the_machine_local_override(self):
         (self.repo / ".gitignore").write_text(".scratch/\n", encoding="utf-8")
 
