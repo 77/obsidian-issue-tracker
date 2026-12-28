@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -32,6 +33,10 @@ ARCHIVE_DIRNAME = "archive"
 OUT_OF_SCOPE_DIRNAME = "out-of-scope"
 BOARD_BASENAME = "board.base"
 ISSUES_BASENAME = "issues.base"
+
+COMMENTS_HEADING = "## Comments"
+ISSUE_ID_PATTERN = re.compile(r"^(?P<prefix>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*)-(?P<number>\d+)$")
+COMMENT_SEPARATOR = "\u2014"
 
 EXIT_OK = 0
 EXIT_NOT_FOUND = 1
@@ -213,7 +218,8 @@ class SubsetFrontmatter:
                     for item in value:
                         lines.append("  - %s" % _format_scalar(item))
             else:
-                lines.append("%s: %s" % (key, _format_scalar(value)))
+                formatted = _format_scalar(value)
+                lines.append("%s:%s" % (key, " " + formatted if formatted else ""))
         return "\n".join(lines) + "\n"
 
 
@@ -433,6 +439,252 @@ def render_issues_base(tracker_relative):
 
 
 # --------------------------------------------------------------------------
+# Issue notes: reading, writing, and the index note's ordered lists.
+# --------------------------------------------------------------------------
+
+
+def _as_text(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value.strip() or None
+    return str(value)
+
+
+def _as_list(value):
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value if item is not None and str(item).strip()]
+    text = str(value).strip()
+    return [text] if text else []
+
+
+def _dedupe(values):
+    seen = []
+    for value in values:
+        text = str(value).strip()
+        if text and text not in seen:
+            seen.append(text)
+    return seen
+
+
+def _issue_relative(dirname, issue_id):
+    return "%s/%s.md" % (dirname, issue_id)
+
+
+def _scan_issue_paths(context, dirname):
+    """Every `.md` note in one issue folder, each resolved through the chokepoint."""
+    folder = context.resolve(dirname)
+    if not folder.is_dir():
+        return []
+    paths = []
+    for entry in sorted(folder.iterdir(), key=lambda item: item.name):
+        if entry.suffix != ".md" or not entry.is_file():
+            continue
+        relative = "%s/%s" % (dirname, entry.name)
+        paths.append((relative, context.resolve(relative)))
+    return paths
+
+
+def split_comments(body):
+    """Split a note body into (body without comments, parsed comments)."""
+    lines = body.splitlines(keepends=True)
+    start = None
+    for index, line in enumerate(lines):
+        if line.strip() == COMMENTS_HEADING:
+            start = index
+            break
+    if start is None:
+        return body.rstrip("\n"), []
+    return "".join(lines[:start]).rstrip("\n"), _parse_comments(lines[start + 1 :])
+
+
+def _parse_comments(lines):
+    comments = []
+    current = None
+    for line in lines:
+        stripped = line.rstrip("\n")
+        if stripped.startswith("### "):
+            if current is not None:
+                current["body"] = current["body"].strip("\n")
+                comments.append(current)
+            date, author = _parse_comment_heading(stripped[4:])
+            current = {"date": date, "author": author, "body": ""}
+            continue
+        if current is None:
+            continue
+        current["body"] += stripped + "\n"
+    if current is not None:
+        current["body"] = current["body"].strip("\n")
+        comments.append(current)
+    return comments
+
+
+def _parse_comment_heading(text):
+    text = text.strip()
+    for separator in (COMMENT_SEPARATOR, " - "):
+        if separator in text:
+            date, _, author = text.partition(separator)
+            return date.strip(), author.strip()
+    return text, ""
+
+
+def load_issue(context, relative, path):
+    """Read one note into an issue record, or None when it carries no `id`."""
+    text = Path(path).read_text(encoding="utf-8")
+    frontmatter = context.parser.loads(text)
+    issue_id = _as_text(frontmatter.get("id"))
+    if issue_id is None:
+        return None
+    _block, raw_body = split_frontmatter(text)
+    body, comments = split_comments(raw_body)
+    body = body.strip("\n")
+    return {
+        "id": issue_id,
+        "title": _as_text(frontmatter.get("title")) or "",
+        "state": _as_text(frontmatter.get("state")) or "open",
+        "labels": _as_list(frontmatter.get("labels")),
+        "created": _as_text(frontmatter.get("created")),
+        "updated": _as_text(frontmatter.get("updated")),
+        "closed": _as_text(frontmatter.get("closed")),
+        "parent": _as_text(frontmatter.get("parent")),
+        "blocked_by": _as_list(frontmatter.get("blocked_by")),
+        "assignee": _as_text(frontmatter.get("assignee")),
+        "path": relative,
+        "body": body,
+        "comments": comments,
+    }
+
+
+def _issue_sort_key(issue):
+    match = ISSUE_ID_PATTERN.match(issue["id"])
+    if match:
+        return (match.group("prefix"), int(match.group("number")))
+    return (issue["id"], 0)
+
+
+def collect_issues(context):
+    """Every issue note in `issues/` and `archive/`, ordered by ID."""
+    issues = []
+    for dirname in (ISSUES_DIRNAME, ARCHIVE_DIRNAME):
+        for relative, path in _scan_issue_paths(context, dirname):
+            issue = load_issue(context, relative, path)
+            if issue is None:
+                continue
+            issue["location"] = dirname
+            issues.append(issue)
+    issues.sort(key=_issue_sort_key)
+    return issues
+
+
+def find_issue(context, raw_id):
+    wanted = (raw_id or "").strip().upper()
+    if not wanted:
+        raise TrackerError("an issue ID is required")
+    for issue in collect_issues(context):
+        if issue["id"].upper() == wanted:
+            return issue
+    raise NotFoundError(
+        "no issue %s in tracker %s" % (raw_id, context.tracker_root)
+    )
+
+
+def next_issue_number(context, prefix):
+    """Maximum existing number for `prefix` across issues/ and archive/, plus one."""
+    pattern = re.compile(r"^%s-(\d+)$" % re.escape(prefix))
+    highest = 0
+    for dirname in (ISSUES_DIRNAME, ARCHIVE_DIRNAME):
+        folder = context.resolve(dirname)
+        if not folder.is_dir():
+            continue
+        for entry in folder.iterdir():
+            if entry.suffix != ".md":
+                continue
+            match = pattern.match(entry.stem)
+            if match:
+                highest = max(highest, int(match.group(1)))
+    return highest + 1
+
+
+def render_issue_note(parser, issue):
+    frontmatter = {
+        "id": issue["id"],
+        "title": issue["title"],
+        "state": issue["state"],
+        "labels": issue["labels"],
+        "created": issue["created"],
+        "updated": issue["updated"],
+        "closed": issue["closed"],
+        "parent": issue["parent"],
+        "blocked_by": issue["blocked_by"],
+        "assignee": issue["assignee"],
+    }
+    body = issue["body"].strip("\n")
+    parts = ["---\n", parser.dumps(frontmatter), "---\n"]
+    if body:
+        parts.append("\n%s\n" % body)
+    parts.append("\n%s\n" % COMMENTS_HEADING)
+    return "".join(parts)
+
+
+def _replace_section(text, heading, body):
+    """Replace one `## <heading>` section's ordered list, leaving every other line alone."""
+    pattern = re.compile(r"^## %s[ \t]*\n" % re.escape(heading), re.MULTILINE)
+    match = pattern.search(text)
+    if match is None:
+        suffix = "" if text.endswith("\n") or not text else "\n"
+        return "%s%s\n## %s\n\n%s" % (text, suffix, heading, body + "\n" if body else "")
+    start = match.end()
+    following = re.compile(r"^## ", re.MULTILINE).search(text, start)
+    end = following.start() if following else len(text)
+    lines = text[start:end].splitlines(keepends=True)
+
+    first = last = None
+    for index, line in enumerate(lines):
+        if re.match(r"^\d+\. ", line):
+            if first is None:
+                first = index
+            last = index
+        elif first is not None:
+            break
+
+    if first is None:
+        insert_at = 0
+        while insert_at < len(lines) and not lines[insert_at].strip():
+            insert_at += 1
+        inserted = [body + "\n", "\n"] if body else []
+        return text[:start] + "".join(lines[:insert_at] + inserted + lines[insert_at:]) + text[end:]
+
+    replacement = [body + "\n"] if body else []
+    return text[:start] + "".join(lines[:first] + replacement + lines[last + 1 :]) + text[end:]
+
+
+def _render_index_items(issues):
+    return "\n".join(
+        "%d. [[%s]] %s %s" % (position, issue["id"], COMMENT_SEPARATOR, issue["title"])
+        for position, issue in enumerate(issues, 1)
+    )
+
+
+def refresh_index(context, issues):
+    """Keep the index note's ordered Open and Archived lists current."""
+    index = context.require_index_note()
+    text = index.read_text(encoding="utf-8")
+    open_issues = [
+        issue
+        for issue in issues
+        if issue["location"] == ISSUES_DIRNAME and issue["state"] != "closed"
+    ]
+    archived_issues = [
+        issue for issue in issues if issue["location"] == ARCHIVE_DIRNAME
+    ]
+    text = _replace_section(text, "Open", _render_index_items(open_issues))
+    text = _replace_section(text, "Archived", _render_index_items(archived_issues))
+    index.write_text(text, encoding="utf-8")
+
+
+# --------------------------------------------------------------------------
 # Commands.
 # --------------------------------------------------------------------------
 
@@ -519,6 +771,130 @@ def cmd_info(args, context):
     return EXIT_OK
 
 
+def cmd_create(args, context):
+    title = (args.title or "").strip()
+    if not title:
+        raise TrackerError("an issue needs a non-empty --title")
+
+    index = context.require_index_note()
+    prefix = _as_text(context.read_frontmatter(index).get("prefix"))
+    if prefix is None:
+        raise TrackerError("the index note at %s records no prefix" % index)
+
+    issue_id = "%s-%d" % (prefix, next_issue_number(context, prefix))
+    today = _today()
+    issue = {
+        "id": issue_id,
+        "title": title,
+        "state": "open",
+        "labels": _dedupe(args.label or []),
+        "created": today,
+        "updated": today,
+        "closed": None,
+        "parent": _as_text(args.parent),
+        "blocked_by": _dedupe(args.blocked_by or []),
+        "assignee": _as_text(args.assignee),
+        "body": args.body or "",
+    }
+
+    relative = _issue_relative(ISSUES_DIRNAME, issue_id)
+    target = context.resolve(relative)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(render_issue_note(context.parser, issue), encoding="utf-8")
+
+    refresh_index(context, collect_issues(context))
+    sys.stdout.write("%s\n" % issue_id)
+    return EXIT_OK
+
+
+def cmd_view(args, context):
+    issue = find_issue(context, args.issue_id)
+    if args.json:
+        sys.stdout.write(json.dumps(issue, indent=2, sort_keys=True) + "\n")
+        return EXIT_OK
+
+    rows = [
+        ("id", issue["id"]),
+        ("title", issue["title"]),
+        ("state", issue["state"]),
+        ("labels", ", ".join(issue["labels"]) or "-"),
+        ("created", issue["created"] or "-"),
+        ("updated", issue["updated"] or "-"),
+        ("closed", issue["closed"] or "-"),
+        ("parent", issue["parent"] or "-"),
+        ("blocked_by", ", ".join(issue["blocked_by"]) or "-"),
+        ("assignee", issue["assignee"] or "-"),
+        ("path", issue["path"]),
+    ]
+    width = max(len(name) for name, _value in rows) + 1
+    for name, value in rows:
+        sys.stdout.write("%s %s\n" % ((name + ":").ljust(width), value))
+    if issue["body"]:
+        sys.stdout.write("\n%s\n" % issue["body"])
+    if issue["comments"]:
+        sys.stdout.write("\n%s\n" % COMMENTS_HEADING)
+        for comment in issue["comments"]:
+            sys.stdout.write(
+                "\n### %s %s %s\n%s\n"
+                % (comment["date"], COMMENT_SEPARATOR, comment["author"], comment["body"])
+            )
+    return EXIT_OK
+
+
+def _requested_state(args):
+    requested = (args.state or "").strip().lower()
+    if args.all:
+        if requested and requested != "all":
+            raise TrackerError(
+                "--all conflicts with --state %s; pass one or the other" % args.state
+            )
+        return "all"
+    if not requested:
+        return "open"
+    if requested not in ("open", "closed", "all"):
+        raise TrackerError("--state must be open, closed, or all")
+    return requested
+
+
+def cmd_list(args, context):
+    state = _requested_state(args)
+    label = (args.label or "").strip()
+    parent = (args.parent or "").strip().upper()
+    assignee = (args.assignee or "").strip()
+
+    selected = []
+    for issue in collect_issues(context):
+        if state != "all" and issue["state"] != state:
+            continue
+        if label and label not in issue["labels"]:
+            continue
+        if parent and (issue["parent"] or "").upper() != parent:
+            continue
+        if assignee and (issue["assignee"] or "") != assignee:
+            continue
+        selected.append(issue)
+
+    if args.json:
+        payload = [
+            {key: value for key, value in issue.items() if key not in ("body", "comments")}
+            for issue in selected
+        ]
+        sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        return EXIT_OK
+
+    for issue in selected:
+        sys.stdout.write(
+            "%s  %s  %s  %s\n"
+            % (
+                issue["id"],
+                issue["state"],
+                ", ".join(issue["labels"]) or "-",
+                issue["title"],
+            )
+        )
+    return EXIT_OK
+
+
 def _relative_tracker_root(context):
     try:
         return context.tracker_root.relative_to(context.vault).as_posix()
@@ -540,8 +916,11 @@ def cmd_commands(args, context):
 
 COMMANDS = {
     "commands": cmd_commands,
+    "create": cmd_create,
     "init": cmd_init,
     "info": cmd_info,
+    "list": cmd_list,
+    "view": cmd_view,
 }
 
 
@@ -584,6 +963,52 @@ def build_parser():
         "commands", help="list the registered commands, one per line"
     )
     commands_parser.set_defaults(handler=cmd_commands)
+
+    create_parser = subparsers.add_parser(
+        "create", help="create an issue and print its ID on stdout"
+    )
+    create_parser.add_argument("--title", required=True, help="issue title")
+    create_parser.add_argument("--body", default="", help="issue body, as markdown")
+    create_parser.add_argument(
+        "--label",
+        action="append",
+        default=[],
+        help="label to attach; repeat for several",
+    )
+    create_parser.add_argument("--parent", help="parent issue ID, e.g. a map")
+    create_parser.add_argument(
+        "--blocked-by",
+        action="append",
+        default=[],
+        dest="blocked_by",
+        help="issue ID that must close first; repeat for several",
+    )
+    create_parser.add_argument("--assignee", help="who holds the issue")
+    create_parser.set_defaults(handler=cmd_create)
+
+    view_parser = subparsers.add_parser(
+        "view", help="print one issue's properties, body, and comments"
+    )
+    view_parser.add_argument("issue_id", metavar="ID", help="issue ID, e.g. OIT-1")
+    view_parser.add_argument("--json", action="store_true", help="emit JSON")
+    view_parser.set_defaults(handler=cmd_view)
+
+    list_parser = subparsers.add_parser(
+        "list", help="list issues, excluding closed ones by default"
+    )
+    list_parser.add_argument("--label", help="only issues carrying this label")
+    list_parser.add_argument(
+        "--state",
+        choices=("open", "closed", "all"),
+        help="only issues in this state (default: open)",
+    )
+    list_parser.add_argument(
+        "--all", action="store_true", help="include closed issues, same as --state all"
+    )
+    list_parser.add_argument("--parent", help="only children of this issue ID")
+    list_parser.add_argument("--assignee", help="only issues held by this assignee")
+    list_parser.add_argument("--json", action="store_true", help="emit JSON")
+    list_parser.set_defaults(handler=cmd_list)
 
     return parser
 

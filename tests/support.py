@@ -71,6 +71,27 @@ class VaultCase(unittest.TestCase):
         )
         return CliResult(completed)
 
+    @property
+    def cli_env(self):
+        """Environment that points the CLI at this case's throwaway vault."""
+        return {VAULT_ENV: str(self.vault)}
+
+    def init_tracker(self, prefix="OIT", tracker_root="tracker"):
+        """Create a tracker in the throwaway vault and return its root."""
+        result = self.run_cli(
+            "init",
+            "--vault",
+            str(self.vault),
+            "--tracker-root",
+            tracker_root,
+            "--prefix",
+            prefix,
+            "--created",
+            "2026-12-28",
+        )
+        self.assertEqual(result.returncode, 0, result)
+        return self.vault / tracker_root
+
     def write_config(self, **payload):
         path = self.repo / CONFIG_FILENAME
         path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
