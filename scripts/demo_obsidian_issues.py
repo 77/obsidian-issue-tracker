@@ -64,7 +64,7 @@ class Transcript:
         return completed.stdout.strip()
 
 
-def build(transcript, vault, repo, tracker_root, prefix):
+def build(transcript, vault, repo, trackers_dir, prefix):
     """Run the demo, returning the IDs it created."""
     env = environment(vault)
 
@@ -73,12 +73,12 @@ def build(transcript, vault, repo, tracker_root, prefix):
             "init",
             "--vault",
             str(vault),
-            "--tracker-root",
-            tracker_root,
+            "--trackers-dir",
+            trackers_dir,
             "--prefix",
             prefix,
             "--repo-slug",
-            "demo/obsidian-issues",
+            "demo-obsidian-issues",
         ],
         repo,
         env,
@@ -189,9 +189,9 @@ def main(argv=None):
         "--vault", help="vault folder to build in (default: a fresh temporary folder)"
     )
     parser.add_argument(
-        "--tracker-root",
-        default="issues",
-        help="tracker folder inside the vault (default: issues)",
+        "--trackers-dir",
+        default="trackers",
+        help="parent directory for project trackers inside the vault (default: trackers)",
     )
     parser.add_argument(
         "--prefix", default="DEMO", help="issue ID prefix (default: DEMO)"
@@ -219,9 +219,9 @@ def main(argv=None):
     repo.mkdir(parents=True, exist_ok=True)
 
     transcript = Transcript(sys.stdout)
-    ids = build(transcript, vault, repo, args.tracker_root, args.prefix)
+    ids = build(transcript, vault, repo, args.trackers_dir, args.prefix)
 
-    root = vault / args.tracker_root
+    repo_slug = "demo-obsidian-issues"
     sys.stdout.write(
         "\nDemo tracker built.\n"
         "\n"
@@ -236,13 +236,13 @@ def main(argv=None):
         "is needed, and the archived issue stays out of both views.\n"
         % (
             vault,
-            args.tracker_root,
+            (Path(args.trackers_dir) / repo_slug).as_posix(),
             repo / ".obsidian-issues.json",
             ids["map"],
             ids["doc"],
-            args.tracker_root,
+            (Path(args.trackers_dir) / repo_slug).as_posix(),
             "board.base",
-            args.tracker_root,
+            (Path(args.trackers_dir) / repo_slug).as_posix(),
             "issues.base",
         )
     )

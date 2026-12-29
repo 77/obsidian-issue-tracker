@@ -13,13 +13,38 @@ Run the CLI from the repo root:
 python3 scripts/obsidian_issues.py <command> [options]
 ```
 
-- `init` creates the committed `.obsidian-issues.json`, which records the tracker
-  root and the repo slug, and appends the gitignored `.obsidian-issues.local.json`
-  to `.gitignore`. Neither file is in the tree before the first `init`.
+- `init` creates the committed `.obsidian-issues.json`, which records the
+  vault-relative `trackers_dir` and the effective `repo_slug`, and appends the
+  gitignored `.obsidian-issues.local.json` to `.gitignore`. Neither file is in the
+  tree before the first `init`.
 - The vault location comes from `OBSIDIAN_ISSUES_VAULT`, or from the gitignored
   `.obsidian-issues.local.json` when that variable is unset.
 - Neither file records an absolute vault path, and neither should. The vault lives
   wherever the human keeps it; the tracker is reached by name, not by path.
+
+## Project-specific Tracker Root
+
+Initialize with a relative parent directory and a project slug:
+
+```
+python3 scripts/obsidian_issues.py init --trackers-dir trackers --prefix OIT
+```
+
+`--trackers-dir` may be nested (for example `teams/trackers`) and is resolved
+inside the Vault. `--repo-slug` names exactly one child Tracker Root; when omitted,
+the CLI uses the actual repository directory name. Thus the resolved Tracker Root
+is exactly `<vault>/<trackers-dir>/<repo-slug>/`. The committed config stores only
+those two relative identity values, so the slug is appended once at resolution,
+not pre-appended in `trackers_dir`.
+
+Each repository owns its own `index.md`, `issues/`, `archive/`, `out-of-scope/`,
+`board.base`, and `issues.base` beneath that root. Do not share a Tracker Root or
+create multiple Index Notes inside one root. Invalid/empty values, absolute paths,
+traversal, and symlinks escaping the selected parent or Vault are refused before
+initialization writes. Re-running `init` preserves existing issue notes, the Index
+Note, and user-edited base views. Updating a legacy config that contains only
+`tracker_root` requires running `init` with the new `--trackers-dir` contract; the
+CLI does not move or delete the old tracker contents.
 
 Every path inside the tracker is resolved against the tracker root and refused if
 it leaves it (ADR 0007). Traversal, absolute paths, and symlinks pointing out exit

@@ -25,7 +25,7 @@ class DemoBuildsASampleTracker(VaultCase):
         )
         self.result = CliResult(completed)
         self.assertEqual(self.result.returncode, 0, self.result)
-        self.root = self.vault / "issues"
+        self.root = self.vault / "trackers" / "demo-obsidian-issues"
 
     def view(self, issue_id):
         result = self.run_cli("view", issue_id, "--json", env=self.cli_env)

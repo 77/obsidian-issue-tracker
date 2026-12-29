@@ -21,7 +21,7 @@ import json
 import os
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 PROGRAM = "obsidian-issues"
 
@@ -353,16 +353,77 @@ def read_json_file(path, label):
         raise TrackerError("%s at %s is not valid JSON: %s" % (label, path, error))
 
 
+def validate_windows_path_components(parts, label):
+    """Refuse names that cannot be represented as ordinary Windows folders."""
+    reserved = {"CON", "PRN", "AUX", "NUL"}
+    reserved.update("COM%d" % number for number in range(1, 10))
+    reserved.update("LPT%d" % number for number in range(1, 10))
+    for part in parts:
+        if part in ("", "."):
+            continue
+        if (
+            any(character in part for character in '<>:"|?*')
+            or part.endswith((" ", "."))
+            or part.split(".", 1)[0].upper() in reserved
+        ):
+            raise TrackerError(
+                "%s contains a non-portable path component %r" % (label, part)
+            )
+
+
+def validate_relative_directory(value, label):
+    """Validate a portable relative directory that remains beneath the vault."""
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        raise TrackerError("%s must be a non-empty relative path" % label)
+    path = Path(value)
+    windows_path = PureWindowsPath(value)
+    if (
+        path.is_absolute()
+        or windows_path.is_absolute()
+        or windows_path.drive
+        or "\\" in value
+    ):
+        raise TrackerError("%s must be a relative path, not an absolute path" % label)
+    if any(part == ".." for part in path.parts) or ".." in windows_path.parts:
+        raise TrackerError("%s must not contain '..' traversal" % label)
+    validate_windows_path_components(path.parts, label)
+    return value
+
+
+def validate_repo_slug(value):
+    """Validate one portable path component for a project's isolated tracker."""
+    if not isinstance(value, str) or not value.strip() or value != value.strip():
+        raise TrackerError("repo_slug must be a non-empty path component")
+    if (
+        value in (".", "..")
+        or "/" in value
+        or "\\" in value
+        or "\x00" in value
+        or Path(value).is_absolute()
+        or PureWindowsPath(value).is_absolute()
+        or PureWindowsPath(value).drive
+    ):
+        raise TrackerError("repo_slug must be one relative path component")
+    validate_windows_path_components((value,), "repo_slug")
+    return value
+
+
 def load_committed_config(repo_root):
     path = Path(repo_root) / CONFIG_FILENAME
     config = read_json_file(path, "tracker config")
     if not isinstance(config, dict):
         raise TrackerError("tracker config at %s must be a JSON object" % path)
-    tracker_root = config.get("tracker_root")
-    if not isinstance(tracker_root, str) or not tracker_root.strip():
+    if "tracker_root" in config and "trackers_dir" not in config:
         raise TrackerError(
-            "tracker config at %s must record a non-empty 'tracker_root'" % path
+            "tracker config at %s uses the legacy 'tracker_root' setting; "
+            "run init with --trackers-dir and --repo-slug to select its project root"
+            % path
         )
+    try:
+        validate_relative_directory(config.get("trackers_dir"), "trackers_dir")
+        validate_repo_slug(config.get("repo_slug"))
+    except TrackerError as error:
+        raise TrackerError("invalid tracker config at %s: %s" % (path, error))
     return config
 
 
@@ -392,26 +453,31 @@ def resolve_vault(repo_root, explicit=None):
     )
 
 
-def resolve_tracker_root(repo_root, explicit_vault=None, tracker_relative=None):
-    """Resolve the tracker root once, and refuse one that is the vault root.
-
-    `tracker_relative` overrides the committed config, which is what `init` needs:
-    it runs before a config exists, so its tracker root arrives as a flag.
-    """
-    if tracker_relative is None:
+def resolve_tracker_root(
+    repo_root, explicit_vault=None, trackers_dir=None, repo_slug=None
+):
+    """Resolve <vault>/<trackers_dir>/<repo_slug> once, with both boundaries checked."""
+    if trackers_dir is None:
         config = load_committed_config(repo_root)
-        tracker_relative = config["tracker_root"]
+        trackers_dir = config["trackers_dir"]
+        repo_slug = config["repo_slug"]
     else:
-        config = {"tracker_root": tracker_relative}
+        config = {"trackers_dir": trackers_dir, "repo_slug": repo_slug}
+
+    validate_relative_directory(trackers_dir, "trackers_dir")
+    validate_repo_slug(repo_slug)
     vault = resolve_vault(repo_root, explicit_vault)
     if not vault.is_dir():
         raise NotFoundError("vault %s is not a directory" % vault)
-    tracker_root = resolve_within(vault, tracker_relative)
-    if tracker_root == vault:
+    trackers_parent = resolve_within(vault, trackers_dir)
+    project_path = trackers_parent / repo_slug
+    if project_path.is_symlink():
         raise TrackerError(
-            "refusing a tracker root that resolves to the vault root (%s); "
-            "the tracker must be confined to a folder inside the vault" % vault
+            "refusing repo_slug %r because its tracker root is a symlink" % repo_slug
         )
+    tracker_root = resolve_within(trackers_parent, repo_slug)
+    if tracker_root == trackers_parent:
+        raise TrackerError("refusing an empty repo_slug for the tracker root")
     return vault, tracker_root, config
 
 
@@ -849,22 +915,6 @@ def ensure_gitignore_entry(repo_root):
     path.write_text(existing + prefix + entry + "\n", encoding="utf-8")
 
 
-def _recorded_repo_slug(repo_root):
-    """The repo slug already recorded in the committed config, or None.
-
-    `init` runs before a config exists and its context carries only the tracker
-    root, so the slug is read back from the file rather than from the context.
-    """
-    path = Path(repo_root) / CONFIG_FILENAME
-    if not path.is_file():
-        return None
-    config = read_json_file(path, "tracker config")
-    if not isinstance(config, dict):
-        raise TrackerError("tracker config at %s must be a JSON object" % path)
-    slug = config.get("repo_slug")
-    return slug if isinstance(slug, str) and slug.strip() else None
-
-
 def cmd_init(args, context):
     prefix = args.prefix.strip()
     if not prefix or not prefix.isupper() or not prefix.replace("-", "").isalnum():
@@ -902,16 +952,11 @@ def cmd_init(args, context):
             target.write_text(renderer(tracker_relative), encoding="utf-8")
 
     config_path = context.repo_root / CONFIG_FILENAME
-    repo_slug = (
-        args.repo_slug
-        if args.repo_slug is not None
-        else _recorded_repo_slug(context.repo_root) or ""
-    )
     config_path.write_text(
         json.dumps(
             {
-                "tracker_root": context.config["tracker_root"],
-                "repo_slug": repo_slug,
+                "trackers_dir": context.config["trackers_dir"],
+                "repo_slug": context.config["repo_slug"],
             },
             indent=2,
         )
@@ -1422,10 +1467,15 @@ def build_parser():
     )
     init_parser.add_argument("--vault", help="absolute path to the Obsidian vault")
     init_parser.add_argument(
-        "--tracker-root", required=True, help="tracker folder, relative to the vault"
+        "--trackers-dir",
+        required=True,
+        help="parent directory for project trackers, relative to the vault",
     )
     init_parser.add_argument("--prefix", required=True, help="issue ID prefix, e.g. OIT")
-    init_parser.add_argument("--repo-slug", help="repository slug recorded in the config")
+    init_parser.add_argument(
+        "--repo-slug",
+        help="single project tracker folder name (default: repository directory name)",
+    )
     init_parser.add_argument("--created", help="override the index note's created date")
     init_parser.set_defaults(handler=cmd_init)
 
@@ -1635,8 +1685,9 @@ def main(argv=None):
         if args.command == "commands":
             context = Context(repo_root, None, None, {}, parser_impl)
         elif args.command == "init":
+            slug = args.repo_slug if args.repo_slug is not None else repo_root.name
             vault, tracker_root, config = resolve_tracker_root(
-                repo_root, args.vault, args.tracker_root
+                repo_root, args.vault, args.trackers_dir, slug
             )
             context = Context(repo_root, vault, tracker_root, config, parser_impl)
         else:
