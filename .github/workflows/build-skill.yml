@@ -4,7 +4,14 @@ on:
   push:
     branches:
       - '**'
+    tags:
+      - 'v*'
+      - 'V*'
+      - '[0-9]*'
   pull_request:
+  release:
+    types:
+      - published
 
 permissions:
   contents: read
@@ -13,6 +20,8 @@ jobs:
   build-skill:
     name: Build versioned skill archive
     runs-on: ubuntu-latest
+    outputs:
+      full-sem-ver: ${{ steps.gitversion.outputs.fullSemVer }}
     steps:
       - name: Check out full history and tags
         uses: actions/checkout@v4
@@ -45,3 +54,32 @@ jobs:
           name: setup-obsidian-issue-tracker-${{ steps.gitversion.outputs.fullSemVer }}
           path: dist/setup-obsidian-issue-tracker-${{ steps.gitversion.outputs.fullSemVer }}.zip
           if-no-files-found: error
+
+  attach-release-asset:
+    name: Attach ZIP to published GitHub Release
+    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/')
+    needs: build-skill
+    runs-on: ubuntu-latest
+    # Tag and published-release events for the same tag serialize uploads.
+    # Keep the active upload running; clobber makes a later retry idempotent.
+    concurrency:
+      group: skill-release-${{ github.event.release.tag_name || github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the release uploader
+        uses: actions/checkout@v4
+
+      - name: Download the exact versioned build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: setup-obsidian-issue-tracker-${{ needs.build-skill.outputs.full-sem-ver }}
+          path: dist
+
+      - name: Attach asset to the corresponding published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+          ASSET_PATH: dist/setup-obsidian-issue-tracker-${{ needs.build-skill.outputs.full-sem-ver }}.zip
+        run: bash scripts/publish_release_asset.sh "$RELEASE_TAG" "$ASSET_PATH"
