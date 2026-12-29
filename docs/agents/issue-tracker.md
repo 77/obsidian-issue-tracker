@@ -37,9 +37,13 @@ is exactly `<vault>/<trackers-dir>/<repo-slug>/`. The committed config stores on
 those two relative identity values, so the slug is appended once at resolution,
 not pre-appended in `trackers_dir`.
 
-Each repository owns its own `index.md`, `issues/`, `archive/`, `out-of-scope/`,
-`board.base`, and `issues.base` beneath that root. Do not share a Tracker Root or
-create multiple Index Notes inside one root. Invalid/empty values, absolute paths,
+Each project identity owns its own `index.md`, `issues/`, `archive/`, `out-of-scope/`,
+`board.base`, and `issues.base` beneath that root. The `repo_slug` is that identity:
+repositories in separate checkouts using the same slug under one `trackers_dir`
+intentionally share a Tracker Root. Independent projects must use distinct slugs;
+repositories with the same actual name need an explicit unique slug when they are
+not the same project. Do not create multiple Index Notes inside one root.
+Invalid/empty values, absolute paths,
 traversal, and symlinks escaping the selected parent or Vault are refused before
 initialization writes. Re-running `init` preserves existing issue notes, the Index
 Note, and user-edited base views. Updating a legacy config that contains only

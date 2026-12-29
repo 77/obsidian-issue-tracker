@@ -6,22 +6,6 @@ from support import LOCAL_CONFIG_FILENAME, VAULT_ENV, VaultCase
 
 
 class ConfigResolution(VaultCase):
-    def init_tracker(self, trackers_dir="tracker", prefix="OIT", repo_slug=None):
-        args = [
-            "init",
-            "--vault",
-            str(self.vault),
-            "--trackers-dir",
-            trackers_dir,
-            "--prefix",
-            prefix,
-        ]
-        if repo_slug is not None:
-            args.extend(("--repo-slug", repo_slug))
-        result = self.run_cli(*args)
-        self.assertEqual(result.returncode, 0, result)
-        return result
-
     def test_tracker_root_resolves_from_parent_and_project_slug(self):
         self.init_tracker(trackers_dir="teams/trackers", repo_slug="service")
 

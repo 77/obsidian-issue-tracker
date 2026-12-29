@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -121,6 +122,92 @@ class BuildArtifact(unittest.TestCase):
         )
         self.assertIn("permissions:\n      contents: write", release_job)
 
+    def test_workflow_tag_and_published_release_events_attach_one_named_asset(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        tag_expression = re.search(r"(?m)^\s+RELEASE_TAG: \$\{\{ (.+) \}\}$", workflow)
+        asset_expression = re.search(r"(?m)^\s+ASSET_PATH: (.+)$", workflow)
+        self.assertIsNotNone(tag_expression)
+        self.assertEqual(
+            tag_expression.group(1),
+            "github.event_name == 'release' && github.event.release.tag_name || github.ref_name",
+        )
+        self.assertIsNotNone(asset_expression)
+        self.assertEqual(
+            asset_expression.group(1),
+            "dist/setup-obsidian-issue-tracker-${{ needs.build-skill.outputs.full-sem-ver }}.zip",
+        )
+
+        version = "1.2.3"
+        asset_name = "setup-obsidian-issue-tracker-" + version + ".zip"
+        with tempfile.TemporaryDirectory() as temporary:
+            temp = Path(temporary)
+            fake_bin = temp / "bin"
+            fake_bin.mkdir()
+            state = temp / "release-assets.json"
+            gh = fake_bin / "gh"
+            gh.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                "state = os.environ['FAKE_RELEASE_ASSETS']\n"
+                "if sys.argv[1:3] == ['release', 'view']:\n"
+                "    print('false')\n"
+                "elif sys.argv[1:3] == ['release', 'upload']:\n"
+                "    assets = json.load(open(state, encoding='utf-8')) if os.path.exists(state) else {}\n"
+                "    assets[sys.argv[3] + ':' + os.path.basename(sys.argv[4])] = sys.argv[4]\n"
+                "    json.dump(assets, open(state, 'w', encoding='utf-8'))\n"
+                "else:\n"
+                "    raise SystemExit('unexpected gh arguments: ' + repr(sys.argv[1:]))\n",
+                encoding="utf-8",
+            )
+            gh.chmod(0o755)
+            dist = temp / "dist"
+            dist.mkdir()
+            asset = dist / asset_name
+            asset.write_bytes(b"versioned skill archive")
+            env = os.environ.copy()
+            env.update(
+                {
+                    "PATH": str(fake_bin) + os.pathsep + env["PATH"],
+                    "FAKE_RELEASE_ASSETS": str(state),
+                }
+            )
+            uploader = ROOT / "scripts" / "publish_release_asset.sh"
+
+            payloads = (
+                {"event_name": "push", "ref_name": "v1.2.3"},
+                {
+                    "event_name": "release",
+                    "ref_name": "v1.2.3",
+                    "release": {"tag_name": "v1.2.3"},
+                },
+            )
+            resolved = []
+            for payload in payloads:
+                release_tag = (
+                    payload["release"]["tag_name"]
+                    if payload["event_name"] == "release"
+                    else payload["ref_name"]
+                )
+                resolved_asset = asset_expression.group(1).replace(
+                    "${{ needs.build-skill.outputs.full-sem-ver }}", version
+                )
+                self.assertEqual(Path(resolved_asset).name, asset_name)
+                resolved.append((release_tag, Path(resolved_asset).name))
+                for _ in range(2):
+                    result = subprocess.run(
+                        ["bash", str(uploader), release_tag, str(asset)],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
+            self.assertEqual(resolved, [("v1.2.3", asset_name)] * 2)
+            self.assertEqual(
+                json.loads(state.read_text(encoding="utf-8")),
+                {"v1.2.3:" + asset_name: str(asset)},
+            )
+
     def test_release_asset_uploader_skips_missing_and_draft_releases_and_clobbers_published_asset(self):
         uploader = ROOT / "scripts" / "publish_release_asset.sh"
         self.assertTrue(uploader.is_file())
@@ -136,6 +223,10 @@ class BuildArtifact(unittest.TestCase):
                 "    log.write(json.dumps(sys.argv[1:]) + '\\n')\n"
                 "if sys.argv[1:3] == ['release', 'view']:\n"
                 "    if os.environ.get('FAKE_RELEASE_MISSING') == '1':\n"
+                "        print('release not found', file=sys.stderr)\n"
+                "        raise SystemExit(1)\n"
+                "    if os.environ.get('FAKE_RELEASE_ERROR') == '1':\n"
+                "        print('API unavailable', file=sys.stderr)\n"
                 "        raise SystemExit(1)\n"
                 "    print('true' if os.environ.get('FAKE_RELEASE_DRAFT') == '1' else 'false')\n"
                 "elif sys.argv[1:3] == ['release', 'upload']:\n"
@@ -158,8 +249,9 @@ class BuildArtifact(unittest.TestCase):
             )
 
             for scenario, overrides, expected_returncode, expected_uploads in (
-                ("missing", {"FAKE_RELEASE_MISSING": "1"}, 1, 0),
+                ("missing", {"FAKE_RELEASE_MISSING": "1"}, 0, 0),
                 ("draft", {"FAKE_RELEASE_DRAFT": "1"}, 0, 0),
+                ("lookup-error", {"FAKE_RELEASE_ERROR": "1"}, 1, 0),
                 ("published", {}, 0, 1),
             ):
                 with self.subTest(scenario=scenario):

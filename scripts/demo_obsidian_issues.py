@@ -222,6 +222,7 @@ def main(argv=None):
     ids = build(transcript, vault, repo, args.trackers_dir, args.prefix)
 
     repo_slug = "demo-obsidian-issues"
+    tracker_root = (Path(args.trackers_dir) / repo_slug).as_posix()
     sys.stdout.write(
         "\nDemo tracker built.\n"
         "\n"
@@ -236,13 +237,13 @@ def main(argv=None):
         "is needed, and the archived issue stays out of both views.\n"
         % (
             vault,
-            (Path(args.trackers_dir) / repo_slug).as_posix(),
+            tracker_root,
             repo / ".obsidian-issues.json",
             ids["map"],
             ids["doc"],
-            (Path(args.trackers_dir) / repo_slug).as_posix(),
+            tracker_root,
             "board.base",
-            (Path(args.trackers_dir) / repo_slug).as_posix(),
+            tracker_root,
             "issues.base",
         )
     )

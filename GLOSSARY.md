@@ -31,7 +31,7 @@ The configurable relative parent directory inside the **Vault** under which each
 _Avoid_: tracker root
 
 **Repo Slug**:
-The single path-component repository identifier naming the child **Tracker Root** under the **Trackers Directory**. It defaults to the repository directory's actual name.
+The single path-component project identifier naming the child **Tracker Root** under the **Trackers Directory**. It defaults to the repository directory's actual name. Equal slugs under the same Trackers Directory intentionally identify the same project and resolve to the same Tracker Root; independent projects, including repositories with the same name, must choose distinct slugs.
 _Avoid_: issue ID, multi-index key
 
 **Confinement**:
