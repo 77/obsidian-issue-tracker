@@ -14,10 +14,20 @@ if [[ ! -f "$asset_path" ]]; then
   exit 1
 fi
 
-if ! is_draft=$(gh release view "$release_tag" --json isDraft --jq .isDraft); then
-  echo "No GitHub Release exists for tag $release_tag; not creating one. Publish the release to trigger attachment." >&2
-  exit 1
+if ! release_state=$(gh release view "$release_tag" --json isDraft --jq .isDraft 2>&1); then
+  case "$release_state" in
+    *"release not found"*|*"HTTP 404: Not Found"*)
+      echo "No GitHub Release exists for tag $release_tag; skipping attachment until it is published."
+      exit 0
+      ;;
+    *)
+      echo "$release_state" >&2
+      echo "Failed to inspect GitHub Release $release_tag." >&2
+      exit 1
+      ;;
+  esac
 fi
+is_draft=$release_state
 case "$is_draft" in
   true)
     echo "Release $release_tag is still a draft; no asset uploaded."
