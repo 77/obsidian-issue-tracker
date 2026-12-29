@@ -120,23 +120,27 @@ class VaultCase(unittest.TestCase):
         environ["PYTHONPATH"] = str(blocker)
         return environ
 
-    def init_tracker(self, prefix="OIT", tracker_root="tracker"):
-        """Create a tracker in the throwaway vault and return its root."""
-        result = self.run_cli(
+    def init_tracker(self, prefix="OIT", trackers_dir="tracker", repo_slug=None):
+        """Create a tracker in the throwaway vault and return its project root."""
+        args = [
             "init",
             "--vault",
             str(self.vault),
-            "--tracker-root",
-            tracker_root,
+            "--trackers-dir",
+            trackers_dir,
             "--prefix",
             prefix,
             "--created",
             "2026-12-28",
-        )
+        ]
+        if repo_slug is not None:
+            args.extend(("--repo-slug", repo_slug))
+        result = self.run_cli(*args)
         self.assertEqual(result.returncode, 0, result)
-        return self.vault / tracker_root
+        return self.vault / trackers_dir / (repo_slug or self.repo.name)
 
     def write_config(self, **payload):
+        payload.setdefault("repo_slug", self.repo.name)
         path = self.repo / CONFIG_FILENAME
         path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         return path

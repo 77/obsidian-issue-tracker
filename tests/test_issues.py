@@ -445,8 +445,8 @@ class ListRequiresAnIndexNote(VaultCase):
 
     def setUp(self):
         super().setUp()
-        self.write_config(tracker_root="tracker")
-        (self.vault / "tracker").mkdir()
+        self.write_config(trackers_dir="tracker")
+        (self.vault / "tracker" / "repo").mkdir(parents=True)
 
     def assert_refused(self, result):
         self.assertEqual(result.returncode, 1, result)
@@ -467,7 +467,7 @@ class CreateStaysInsideTheTrackerRoot(VaultCase):
         self.init_tracker()
         outside = self.base / "outside"
         outside.mkdir()
-        root = self.vault / "tracker"
+        root = self.vault / "tracker" / self.repo.name
         (root / "issues").rmdir()
         os.symlink(outside, root / "issues")
         before = self.snapshot(outside)

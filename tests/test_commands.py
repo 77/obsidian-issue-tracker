@@ -30,8 +30,8 @@ class ExitCodesAreMeaningful(VaultCase):
                 self.assertIn("OIT-99", result.stderr)
 
     def test_a_missing_index_note_exits_one(self):
-        self.write_config(tracker_root="empty")
-        (self.vault / "empty").mkdir()
+        self.write_config(trackers_dir="empty")
+        (self.vault / "empty" / "repo").mkdir(parents=True)
 
         result = self.run_cli("list", env=self.cli_env)
 
@@ -85,8 +85,8 @@ class EveryTrackerCommandRefusesAFolderWithNoIndexNote(VaultCase):
 
     def setUp(self):
         super().setUp()
-        self.write_config(tracker_root="tracker")
-        (self.vault / "tracker").mkdir()
+        self.write_config(trackers_dir="tracker")
+        (self.vault / "tracker" / "repo").mkdir(parents=True)
 
     def test_every_tracker_command_refuses_a_folder_with_no_index_note(self):
         before = self.snapshot(self.vault)

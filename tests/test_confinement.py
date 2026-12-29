@@ -25,7 +25,7 @@ class InitRefusesEscapingTrackerRoots(VaultCase):
             "init",
             "--vault",
             str(self.vault),
-            "--tracker-root",
+            "--trackers-dir",
             "../outside/tracker",
             "--prefix",
             "OIT",
@@ -41,7 +41,7 @@ class InitRefusesEscapingTrackerRoots(VaultCase):
             "init",
             "--vault",
             str(self.vault),
-            "--tracker-root",
+            "--trackers-dir",
             str(self.outside / "tracker"),
             "--prefix",
             "OIT",
@@ -51,6 +51,80 @@ class InitRefusesEscapingTrackerRoots(VaultCase):
         self.assertIn("absolute path", result.stderr)
         self.assertEqual(self.snapshot(self.vault), before)
 
+    def test_empty_and_windows_drive_parent_paths_are_refused_before_any_write(self):
+        for trackers_dir in ("", "   ", "C:trackers", "C:\\trackers"):
+            with self.subTest(trackers_dir=trackers_dir):
+                before_vault = self.snapshot(self.vault)
+                before_repo = self.snapshot(self.repo)
+                result = self.run_cli(
+                    "init",
+                    "--vault",
+                    str(self.vault),
+                    "--trackers-dir",
+                    trackers_dir,
+                    "--prefix",
+                    "OIT",
+                )
+                self.assertNotEqual(result.returncode, 0, result)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(self.snapshot(self.vault), before_vault)
+                self.assertEqual(self.snapshot(self.repo), before_repo)
+
+    def test_invalid_repo_slugs_are_refused_before_any_write(self):
+        for slug in (
+            "",
+            "../outside",
+            "/absolute",
+            "nested/project",
+            "C:\\outside",
+            "CON",
+            "folder.",
+        ):
+            with self.subTest(slug=slug):
+                before_vault = self.snapshot(self.vault)
+                before_repo = self.snapshot(self.repo)
+                result = self.run_cli(
+                    "init",
+                    "--vault",
+                    str(self.vault),
+                    "--trackers-dir",
+                    "trackers",
+                    "--repo-slug",
+                    slug,
+                    "--prefix",
+                    "OIT",
+                )
+                self.assertNotEqual(result.returncode, 0, result)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(self.snapshot(self.vault), before_vault)
+                self.assertEqual(self.snapshot(self.repo), before_repo)
+
+    def test_a_symlinked_project_root_escaping_its_parent_is_refused(self):
+        parent = self.vault / "trackers"
+        parent.mkdir()
+        other_project = self.vault / "other-project"
+        other_project.mkdir()
+        os.symlink(other_project, parent / "repo")
+        before_vault = self.snapshot(self.vault)
+        before_outside = self.snapshot(self.outside)
+        before_repo = self.snapshot(self.repo)
+
+        result = self.run_cli(
+            "init",
+            "--vault",
+            str(self.vault),
+            "--trackers-dir",
+            "trackers",
+            "--prefix",
+            "OIT",
+        )
+
+        self.assertNotEqual(result.returncode, 0, result)
+        self.assertIn("symlink", result.stderr)
+        self.assertEqual(self.snapshot(self.vault), before_vault)
+        self.assertEqual(self.snapshot(self.outside), before_outside)
+        self.assertEqual(self.snapshot(self.repo), before_repo)
+
     def test_a_symlink_resolving_outside_the_root_is_refused(self):
         os.symlink(self.outside, self.vault / "link")
         before = self.snapshot(self.vault)
@@ -59,7 +133,7 @@ class InitRefusesEscapingTrackerRoots(VaultCase):
             "init",
             "--vault",
             str(self.vault),
-            "--tracker-root",
+            "--trackers-dir",
             "link/tracker",
             "--prefix",
             "OIT",
@@ -78,7 +152,7 @@ class StartupRefusesEscapingTrackerRoots(VaultCase):
 
     def test_a_symlinked_tracker_root_that_escapes_is_refused(self):
         os.symlink(self.outside, self.vault / "link")
-        self.write_config(tracker_root="link/tracker")
+        self.write_config(trackers_dir="link/tracker")
 
         result = self.run_cli("info", "--json", env={VAULT_ENV: str(self.vault)})
 
@@ -87,7 +161,7 @@ class StartupRefusesEscapingTrackerRoots(VaultCase):
         self.assertEqual(result.stdout, "")
 
     def test_an_absolute_tracker_root_in_the_config_is_refused(self):
-        self.write_config(tracker_root=str(self.outside / "tracker"))
+        self.write_config(trackers_dir=str(self.outside / "tracker"))
 
         result = self.run_cli("info", "--json", env={VAULT_ENV: str(self.vault)})
 
@@ -103,14 +177,14 @@ class WritesInsideTheRootAreRefusedWhenTheyEscape(VaultCase):
             "init",
             "--vault",
             str(self.vault),
-            "--tracker-root",
+            "--trackers-dir",
             "tracker",
             "--prefix",
             "OIT",
         )
         self.assertEqual(result.returncode, 0, result)
 
-        root = self.vault / "tracker"
+        root = self.vault / "tracker" / self.repo.name
         (root / "issues").rmdir()
         os.symlink(outside, root / "issues")
         before = self.snapshot(outside)
@@ -119,7 +193,7 @@ class WritesInsideTheRootAreRefusedWhenTheyEscape(VaultCase):
             "init",
             "--vault",
             str(self.vault),
-            "--tracker-root",
+            "--trackers-dir",
             "tracker",
             "--prefix",
             "OIT",
@@ -183,7 +257,7 @@ class EveryCommandRefusesAnEscapingPath(VaultCase):
         "init": [
             "--vault",
             "{vault}",
-            "--tracker-root",
+            "--trackers-dir",
             "tracker",
             "--prefix",
             "OIT",
@@ -222,7 +296,7 @@ class EveryCommandRefusesAnEscapingPath(VaultCase):
             "init",
             "--vault",
             str(vault),
-            "--tracker-root",
+            "--trackers-dir",
             "tracker",
             "--prefix",
             "OIT",
@@ -244,7 +318,7 @@ class EveryCommandRefusesAnEscapingPath(VaultCase):
         cli("block", map_id, blocked_id)
         if command == "unarchive":
             cli("archive", blocked_id)
-        return vault / "tracker", env, {"map": map_id, "blocked": blocked_id}
+        return vault / "tracker" / "repo", env, {"map": map_id, "blocked": blocked_id}
 
     def argv_for(self, command, ids, vault):
         return command.split() + [
@@ -308,14 +382,14 @@ class EveryCommandRefusesAnEscapingPath(VaultCase):
                         "init",
                         "--vault",
                         str(vault),
-                        "--tracker-root",
+                        "--trackers-dir",
                         escape,
                         "--prefix",
                         "OIT",
                     ]
                 else:
                     (repo / CONFIG_FILENAME).write_text(
-                        json.dumps({"tracker_root": escape}), encoding="utf-8"
+                        json.dumps({"trackers_dir": escape, "repo_slug": "repo"}), encoding="utf-8"
                     )
                     argv = command.split() + [
                         part.format(vault=str(vault), map="OIT-1", blocked="OIT-2")
@@ -338,6 +412,47 @@ class EveryCommandRefusesAnEscapingPath(VaultCase):
                 self.assertEqual(
                     self.snapshot(repo), before_repo, "nothing may be written"
                 )
+
+    def sweep_invalid_repo_slug(self, slug):
+        for command in sorted(self.ARGUMENTS):
+            with self.subTest(command=command, slug=slug):
+                vault, repo, outside = self.fresh_case(command)
+                env = {VAULT_ENV: str(vault)}
+                if command == "commands":
+                    result = self.run_cli("commands", cwd=repo, env=env)
+                    self.assertEqual(result.returncode, 0, result)
+                    continue
+                if command == "init":
+                    argv = [
+                        "init",
+                        "--vault",
+                        str(vault),
+                        "--trackers-dir",
+                        "trackers",
+                        "--repo-slug",
+                        slug,
+                        "--prefix",
+                        "OIT",
+                    ]
+                else:
+                    (repo / CONFIG_FILENAME).write_text(
+                        json.dumps({"trackers_dir": "trackers", "repo_slug": slug}),
+                        encoding="utf-8",
+                    )
+                    argv = command.split() + [
+                        part.format(vault=str(vault), map="OIT-1", blocked="OIT-2")
+                        for part in self.ARGUMENTS[command]
+                    ]
+                before_repo = self.snapshot(repo)
+                before_vault = self.snapshot(vault)
+                before_outside = self.snapshot(outside)
+                result = self.run_cli(*argv, cwd=repo, env=env)
+                self.assertNotEqual(result.returncode, 0, result)
+                self.assertEqual(result.stdout, "", result)
+                self.assertIn("one relative path component", result.stderr)
+                self.assertEqual(self.snapshot(repo), before_repo)
+                self.assertEqual(self.snapshot(vault), before_vault)
+                self.assertEqual(self.snapshot(outside), before_outside)
 
     def test_the_sweep_covers_every_registered_command(self):
         result = self.run_cli("commands")
@@ -368,5 +483,11 @@ class EveryCommandRefusesAnEscapingPath(VaultCase):
     def test_every_command_refuses_a_traversal_tracker_root(self):
         self.sweep_tracker_root("../outside/tracker", "'..' traversal")
 
-    def test_every_command_refuses_an_absolute_tracker_root(self):
+    def test_every_command_refuses_an_absolute_tracker_parent(self):
         self.sweep_tracker_root(str(self.base / "outside" / "tracker"), "absolute path")
+
+    def test_every_command_refuses_a_traversal_repo_slug(self):
+        self.sweep_invalid_repo_slug("../outside")
+
+    def test_every_command_refuses_an_absolute_repo_slug(self):
+        self.sweep_invalid_repo_slug("/outside")
