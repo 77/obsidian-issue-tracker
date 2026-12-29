@@ -1,0 +1,10 @@
+workflow: GitHubFlow/v1
+calculation:
+  mode: ContinuousDeployment
+  tag-prefix: '[vV]?'
+  branches:
+    main:
+      label: alpha
+      mode: ContinuousDeployment
+    unknown:
+      label: alpha

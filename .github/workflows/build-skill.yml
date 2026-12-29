@@ -1,0 +1,47 @@
+name: Build skill ZIP
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-skill:
+    name: Build versioned skill archive
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out full history and tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up GitVersion 7
+        uses: gittools/actions/gitversion/setup@v5.0.0
+        with:
+          versionSpec: '7.0.x'
+
+      - name: Calculate version from history and tags
+        id: gitversion
+        uses: gittools/actions/gitversion/execute@v5.0.0
+
+      - name: Build deterministic versioned skill ZIP
+        run: >-
+          python3 scripts/build_skill_zip.py build
+          "${{ steps.gitversion.outputs.fullSemVer }}"
+          --output-dir dist
+
+      - name: Inspect and extract-check the ZIP
+        run: >-
+          python3 scripts/build_skill_zip.py check
+          "dist/setup-obsidian-issue-tracker-${{ steps.gitversion.outputs.fullSemVer }}.zip"
+
+      - name: Upload versioned build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-obsidian-issue-tracker-${{ steps.gitversion.outputs.fullSemVer }}
+          path: dist/setup-obsidian-issue-tracker-${{ steps.gitversion.outputs.fullSemVer }}.zip
+          if-no-files-found: error
