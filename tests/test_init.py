@@ -207,6 +207,16 @@ class IndexNoteContent(VaultCase):
         ]
         self.assertEqual(list_items, [], "the lists must start empty")
 
+    def test_index_note_records_no_archived_property(self):
+        frontmatter = self.index.split("---\n", 2)[1]
+        keys = [
+            line.split(":", 1)[0]
+            for line in frontmatter.splitlines()
+            if line and not line.startswith("- ")
+        ]
+
+        self.assertNotIn("archived", keys)
+
 
 class ShippedBaseFiles(VaultCase):
     def setUp(self):

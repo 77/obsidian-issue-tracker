@@ -1,4 +1,4 @@
-"""Acceptance tests for parser selection and the stdlib-only import set (ticket 07)."""
+"""Acceptance tests for parser selection and the shipped CLI's stdlib-only import set (ticket 07)."""
 
 import json
 import subprocess

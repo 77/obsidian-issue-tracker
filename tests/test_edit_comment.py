@@ -262,8 +262,24 @@ class CommentAppendsDatedBlocks(VaultCase):
         self.assertEqual(second.returncode, 0, second)
         text = self.text()
         self.assertEqual(text.count(COMMENTS_HEADING), 1)
+        first_heading = "### 2026-12-28 %s david" % EM_DASH
+        second_heading = "### 2026-12-29 %s sam" % EM_DASH
+        self.assertIn(first_heading, text)
+        self.assertIn(second_heading, text)
+        self.assertLess(text.index(first_heading), text.index(second_heading))
         self.assertLess(text.index("First decision."), text.index("Second decision."))
-        self.assertIn("### 2026-12-29 %s sam" % EM_DASH, text)
+        viewed = self.run_cli("view", "OIT-1", "--json", env=self.cli_env)
+        self.assertEqual(viewed.returncode, 0, viewed)
+        self.assertEqual(
+            [
+                (comment["date"], comment["author"], comment["body"])
+                for comment in json.loads(viewed.stdout)["comments"]
+            ],
+            [
+                ("2026-12-28", "david", "First decision."),
+                ("2026-12-29", "sam", "Second decision."),
+            ],
+        )
 
     def test_comment_leaves_the_frontmatter_untouched(self):
         before = self.text().split("---", 2)[1]

@@ -62,6 +62,47 @@ class ExitCodesAreMeaningful(VaultCase):
         self.assertEqual(result.returncode, self.REFUSED, result)
 
 
+class EveryTrackerCommandRefusesAFolderWithNoIndexNote(VaultCase):
+    COMMANDS = {
+        "archive": ["archive", "OIT-1"],
+        "archive --closed": ["archive", "--closed"],
+        "block": ["block", "OIT-1", "OIT-2"],
+        "close": ["close", "OIT-1"],
+        "comment": ["comment", "OIT-1", "--body", "a comment"],
+        "create": ["create", "--title", "an issue"],
+        "edit": ["edit", "OIT-1", "--title", "a title"],
+        "frontier": ["frontier", "--map", "OIT-1"],
+        "info": ["info", "--json"],
+        "label add": ["label", "add", "OIT-1", "a-label"],
+        "label remove": ["label", "remove", "OIT-1", "a-label"],
+        "list": ["list"],
+        "list --json": ["list", "--json"],
+        "reopen": ["reopen", "OIT-1"],
+        "unarchive": ["unarchive", "OIT-1"],
+        "unblock": ["unblock", "OIT-1", "OIT-2"],
+        "view": ["view", "OIT-1"],
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.write_config(tracker_root="tracker")
+        (self.vault / "tracker").mkdir()
+
+    def test_every_tracker_command_refuses_a_folder_with_no_index_note(self):
+        before = self.snapshot(self.vault)
+
+        for name, argv in sorted(self.COMMANDS.items()):
+            with self.subTest(command=name):
+                result = self.run_cli(*argv, env=self.cli_env)
+
+                self.assertEqual(result.returncode, 1, result)
+                self.assertEqual(result.stdout, "", result)
+                self.assertTrue(result.stderr.strip(), "a refusal must explain itself")
+                self.assertEqual(
+                    self.snapshot(self.vault), before, "nothing may be written"
+                )
+
+
 class CommandTable(VaultCase):
     def test_commands_lists_the_registered_commands_one_per_line(self):
         result = self.run_cli("commands")

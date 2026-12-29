@@ -55,6 +55,44 @@ class CreateWritesAnIssueNote(VaultCase):
         self.assertEqual(issue["blocked_by"], [])
         self.assertIsNone(issue["assignee"])
 
+    def test_create_writes_exactly_the_ten_frontmatter_properties(self):
+        result = self.run_cli(
+            "create",
+            "--title",
+            "Schema check",
+            "--body",
+            "Body.",
+            env=self.cli_env,
+        )
+        self.assertEqual(result.returncode, 0, result)
+
+        note = self.root / "issues" / "OIT-1.md"
+        frontmatter = note.read_text(encoding="utf-8").split("---\n", 2)[1]
+        keys = [
+            line.split(":", 1)[0]
+            for line in frontmatter.splitlines()
+            if line and not line.startswith("- ")
+        ]
+
+        self.assertEqual(
+            sorted(keys),
+            sorted(
+                [
+                    "id",
+                    "title",
+                    "state",
+                    "labels",
+                    "created",
+                    "updated",
+                    "closed",
+                    "parent",
+                    "blocked_by",
+                    "assignee",
+                ]
+            ),
+        )
+        self.assertNotIn("archived", keys)
+
 
 class CreateTakesMetadataInOneInvocation(VaultCase):
     def setUp(self):

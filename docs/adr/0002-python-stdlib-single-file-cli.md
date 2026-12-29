@@ -12,3 +12,5 @@
 ## Consequences
 
 The subset parser only has to handle what the CLI emits plus ordinary hand edits: scalars, quoted strings, inline and block lists, and dates. A note whose frontmatter it cannot parse fails loudly rather than being guessed at. Anything needing real YAML semantics is a reason to have PyYAML installed, not a reason to grow the parser.
+
+The standard-library-only constraint applies to the scripts shipped in the released skill, not to this repository's test suite, which may use third-party Python libraries when they earn their place.
