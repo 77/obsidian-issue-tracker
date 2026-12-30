@@ -625,6 +625,34 @@ def _dedupe(values):
     return seen
 
 
+#: The markers that make a value a wikilink rather than a bare issue ID.
+WIKILINK_MARKERS = ("[[", "]]")
+
+
+def _refuse_wikilink(property_name, value, where=None):
+    """Refuse a wikilink where frontmatter expects a bare issue ID.
+
+    `parent` and `blocked_by` are compared as bare IDs by every graph query, so a
+    link written here silently drops the issue out of `list --parent` and
+    `frontier`. Bodies are prose and keep their wikilinks; only frontmatter is
+    checked.
+    """
+    text = "" if value is None else str(value)
+    if not any(marker in text for marker in WIKILINK_MARKERS):
+        return
+    location = "%s: " % where if where else ""
+    raise TrackerError(
+        "%s%s takes a bare issue ID, not a wikilink: %s"
+        % (location, property_name, text)
+    )
+
+
+def _refuse_wikilinks(property_name, values, where=None):
+    """The list form: `blocked_by` holds many IDs, so every element is checked."""
+    for value in values or ():
+        _refuse_wikilink(property_name, value, where)
+
+
 def _issue_relative(dirname, issue_id):
     return "%s/%s.md" % (dirname, issue_id)
 
@@ -731,6 +759,10 @@ def load_issue(context, relative, path):
     }
     if record["id"] is None:
         return None
+    # A hand-edited note is caught here, so every command that walks the graph
+    # fails loudly instead of quietly leaving the issue out of its results.
+    _refuse_wikilink("parent", record["parent"], relative)
+    _refuse_wikilinks("blocked_by", record["blocked_by"], relative)
     _block, raw_body = split_frontmatter(text)
     body, comments = split_comments(raw_body)
     record["path"] = relative
@@ -993,6 +1025,8 @@ def cmd_create(args, context):
     title = (args.title or "").strip()
     if not title:
         raise TrackerError("an issue needs a non-empty --title")
+    _refuse_wikilink("parent", args.parent)
+    _refuse_wikilinks("blocked_by", args.blocked_by)
 
     index = context.require_index_note()
     prefix = _as_text(context.read_frontmatter(index).get("prefix"))
@@ -1069,6 +1103,8 @@ def cmd_edit(args, context):
             "edit needs at least one of --title, --body, --label, --assignee, "
             "--parent, or --blocked-by"
         )
+    _refuse_wikilink("parent", args.parent)
+    _refuse_wikilinks("blocked_by", args.blocked_by)
 
     if args.title is not None:
         title = args.title.strip()

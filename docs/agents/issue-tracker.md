@@ -21,6 +21,7 @@ Issues for this repo live in a Tracker Root inside an Obsidian vault. Use the `o
 - **Apply / remove labels**: `label add <ID> <label>` / `label remove <ID> <label>`. Triage state is a label, not issue state: apply the role string from `triage-labels.md`.
 - **Close**: `comment` the explanation, then `close <ID>`. Closing sets `state` and leaves the note in `issues/`; `archive <ID>` moves a closed note to `archive/` and is a separate step (ADR 0005). `reopen` refuses an archived issue, so run `unarchive` first.
 - **Issue IDs** are `<prefix>-<n>`, allocated monotonically across `issues/` and `archive/`, so archiving never recycles an ID (ADR 0004).
+- **References**: an issue body takes wikilinks (`[[OIT-1]]`); frontmatter takes bare IDs (`parent: OIT-1`, `blocked_by: [OIT-2]`). Frontmatter is the data model the graph queries compare against, so a wikilink there is refused on write and on read rather than silently dropping the issue out of `list --parent` and `frontier`. `index.md` keeps its wikilinks.
 - **Confinement**: every path resolves against the Tracker Root and is refused if it leaves it. Traversal, absolute paths, and symlinks pointing out exit non-zero and write nothing (ADR 0007).
 - **Exit codes**: zero on success, `1` when the issue or the tracker is not found, `2` on a refusal, with the message on stderr. Read the exit status rather than inferring success from files.
 
