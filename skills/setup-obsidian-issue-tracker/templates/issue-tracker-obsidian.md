@@ -48,8 +48,21 @@ Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each **c
 - **Map**: `create --title "..." --label wayfinder:map`.
 - **Child ticket**: `create --parent <map> ...`, with the question in the body.
 - **Blocking**: `block <blocker> <blocked>`. A child is unblocked when every ID in its `blocked_by` exists and is `closed`; a blocker ID that names no issue is dangling and holds the child back.
-- **Frontier**: `frontier --map <map>` lists the open, unblocked, unclaimed children.
+- **Frontier**: `frontier --map <parent>` lists the open, unblocked, unclaimed children of a map or a spec. `--label <label>` narrows it to children carrying that label, so triage-only children do not surface as spec work.
 - **Claim**: `edit <ID> --assignee <who>` before any work.
 - **Resolve**: append the answer with `comment`, then `close <ID>`.
 
-`frontier` refuses an issue that does not carry `wayfinder:map`, so it does not answer for a spec issue with children. Read the graph directly instead: `list --json --all` returns every issue with `id`, `parent`, `blocked_by`, `state`, `assignee`, and `labels` (only `body` and `comments` are dropped), and `list --parent <ID> --all` narrows it to one issue's children. Filter that in context for the open, unblocked, unassigned children of a spec.
+`frontier` answers for any parent issue, so `/implement-spec` can ask a spec for its next ready ticket and `/wayfinder` can ask a map for its next decision ticket. An issue with no children, or whose children are all closed, blocked, or assigned, yields an empty result rather than an error. `list --json --all` still returns the whole graph in one call when you need every child regardless of readiness.
+
+## Linking a spec to its tickets
+
+When you write a spec body, link its tickets as wikilinks so a reader in Obsidian can click through from the spec to the work it spawned:
+
+```markdown
+## Tickets
+
+- [[OIT-2]] — first ticket
+- [[OIT-3]] — second ticket
+```
+
+The link lives in the body, never in frontmatter. Tickets already point back through their `parent` property, so this is the forward half of the same edge. Nothing rewrites the spec when a ticket is added later: the agent composing the body writes the links, and `frontier --map <spec>` remains the query an agent uses to discover the task graph.

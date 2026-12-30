@@ -328,14 +328,13 @@ class FrontierAnswersWhatCanStartNow(BlockingCase):
 
         self.assertEqual(json.loads(result.stdout), [])
 
-    def test_frontier_refuses_an_issue_that_is_not_a_map(self):
+    def test_frontier_returns_empty_for_an_issue_with_no_children(self):
         plain = self.create("Just an issue")
 
         result = self.run_cli("frontier", "--map", plain, env=self.cli_env)
 
-        self.assertNotEqual(result.returncode, 0, result)
+        self.assertEqual(result.returncode, 0, result)
         self.assertEqual(result.stdout, "")
-        self.assertIn("wayfinder:map", result.stderr)
 
     def test_frontier_refuses_an_unknown_map(self):
         result = self.run_cli("frontier", "--map", "OIT-99", env=self.cli_env)
@@ -349,3 +348,67 @@ class FrontierAnswersWhatCanStartNow(BlockingCase):
 
         self.assertNotEqual(result.returncode, 0, result)
         self.assertIn("--map", result.stderr)
+
+
+class FrontierAnswersForASpecToo(BlockingCase):
+    def setUp(self):
+        super().setUp()
+        self.spec = self.create("The spec", "--label", "ready-for-agent")
+        self.assertEqual(self.spec, "OIT-1")
+
+    def child(self, title, *extra):
+        return self.create(title, "--parent", self.spec, *extra)
+
+    def frontier(self, *extra):
+        result = self.run_cli(
+            "frontier", "--map", self.spec, *extra, env=self.cli_env
+        )
+        self.assertEqual(result.returncode, 0, result)
+        return result
+
+    def ids(self, result):
+        return [line.split()[0] for line in result.stdout.splitlines() if line.strip()]
+
+    def test_a_spec_without_the_wayfinder_label_answers_for_its_children(self):
+        first = self.child("First ticket")
+        second = self.child("Second ticket")
+
+        self.assertEqual(self.ids(self.frontier()), [first, second])
+
+    def test_a_spec_frontier_respects_blocked_by(self):
+        first = self.child("First ticket")
+        second = self.child("Second ticket", "--blocked-by", first)
+
+        self.assertEqual(self.ids(self.frontier()), [first])
+
+    def test_the_label_filter_narrows_the_frontier(self):
+        self.child("Implementation ticket", "--label", "ready-for-agent")
+        self.child("Triage ticket", "--label", "needs-triage")
+
+        self.assertEqual(
+            self.ids(self.frontier("--label", "ready-for-agent")), ["OIT-2"]
+        )
+
+    def test_the_json_shape_matches_the_map_frontier(self):
+        self.child("First ticket")
+
+        payload = json.loads(self.frontier("--json").stdout)
+
+        self.assertEqual(len(payload), 1)
+        self.assertEqual(
+            sorted(payload[0]),
+            [
+                "assignee",
+                "blocked_by",
+                "closed",
+                "created",
+                "id",
+                "labels",
+                "location",
+                "parent",
+                "path",
+                "state",
+                "title",
+                "updated",
+            ],
+        )

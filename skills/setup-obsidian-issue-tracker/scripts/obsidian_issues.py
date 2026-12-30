@@ -39,7 +39,6 @@ BOARD_BASENAME = "board.base"
 ISSUES_BASENAME = "issues.base"
 
 COMMENTS_HEADING = "## Comments"
-WAYFINDER_LABEL = "wayfinder:map"
 ISSUE_ID_PATTERN = re.compile(r"^(?P<prefix>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*)-(?P<number>\d+)$")
 COMMENT_SEPARATOR = "\u2014"
 
@@ -1461,22 +1460,22 @@ def _blockers_satisfied(issue, by_id):
 
 
 def cmd_frontier(args, context):
-    map_issue = find_issue(context, args.map)
-    if WAYFINDER_LABEL not in map_issue["labels"]:
-        raise TrackerError(
-            "issue %s is not a map: it does not carry the %s label"
-            % (map_issue["id"], WAYFINDER_LABEL)
-        )
-
+    parent = find_issue(context, args.map)
     issues = collect_issues(context)
     by_id = {issue["id"].upper(): issue for issue in issues}
-    selected = [
+    children = [
         issue
         for issue in issues
-        if (issue["parent"] or "").upper() == map_issue["id"].upper()
-        and issue["state"] == "open"
+        if (issue["parent"] or "").upper() == parent["id"].upper()
+    ]
+
+    selected = [
+        issue
+        for issue in children
+        if issue["state"] == "open"
         and not issue["assignee"]
         and _blockers_satisfied(issue, by_id)
+        and (args.label is None or args.label in issue["labels"])
     ]
 
     if args.json:
@@ -1742,10 +1741,16 @@ def build_parser():
 
     frontier_parser = subparsers.add_parser(
         "frontier",
-        help="list the open, unblocked, unassigned children of a map",
+        help="list the open, unblocked, unassigned children of a map or spec",
     )
     frontier_parser.add_argument(
-        "--map", required=True, metavar="ID", help="the map issue ID, e.g. OIT-1"
+        "--map",
+        required=True,
+        metavar="ID",
+        help="the parent issue ID, e.g. a map or a spec",
+    )
+    frontier_parser.add_argument(
+        "--label", help="only children carrying this label"
     )
     frontier_parser.add_argument("--json", action="store_true", help="emit JSON")
     frontier_parser.set_defaults(handler=cmd_frontier)
