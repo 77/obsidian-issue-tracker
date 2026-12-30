@@ -15,10 +15,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "obsidian_issues.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "skills" / "setup-obsidian-issue-tracker" / "scripts" / "obsidian_issues.py"
 
+# The interpreter every CLI subprocess runs on. OBSIDIAN_ISSUES_TEST_PYTHON pins it
+# so CI can test a specific version instead of whatever /usr/bin/python3 happens to be.
 _CANDIDATE = Path("/usr/bin/python3")
-PYTHON = str(_CANDIDATE) if _CANDIDATE.exists() else sys.executable
+PYTHON = (
+    os.environ.get("OBSIDIAN_ISSUES_TEST_PYTHON")
+    or (str(_CANDIDATE) if _CANDIDATE.exists() else sys.executable)
+)
 
 CONFIG_FILENAME = ".obsidian-issues.json"
 LOCAL_CONFIG_FILENAME = ".obsidian-issues.local.json"
@@ -120,23 +125,27 @@ class VaultCase(unittest.TestCase):
         environ["PYTHONPATH"] = str(blocker)
         return environ
 
-    def init_tracker(self, prefix="OIT", tracker_root="tracker"):
-        """Create a tracker in the throwaway vault and return its root."""
-        result = self.run_cli(
+    def init_tracker(self, prefix="OIT", trackers_dir="tracker", repo_slug=None):
+        """Create a tracker in the throwaway vault and return its project root."""
+        args = [
             "init",
             "--vault",
             str(self.vault),
-            "--tracker-root",
-            tracker_root,
+            "--trackers-dir",
+            trackers_dir,
             "--prefix",
             prefix,
             "--created",
             "2026-12-28",
-        )
+        ]
+        if repo_slug is not None:
+            args.extend(("--repo-slug", repo_slug))
+        result = self.run_cli(*args)
         self.assertEqual(result.returncode, 0, result)
-        return self.vault / tracker_root
+        return self.vault / trackers_dir / (repo_slug or self.repo.name)
 
     def write_config(self, **payload):
+        payload.setdefault("repo_slug", self.repo.name)
         path = self.repo / CONFIG_FILENAME
         path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         return path

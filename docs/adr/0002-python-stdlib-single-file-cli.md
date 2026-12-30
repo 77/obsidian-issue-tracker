@@ -1,6 +1,6 @@
 # The tracker is a single-file Python 3 CLI on the standard library, with PyYAML used when present
 
-`obsidian-issues` ships as one `scripts/obsidian_issues.py` run by `python3`, importing nothing outside the standard library. Frontmatter is parsed with PyYAML when it is importable and with a vendored subset parser otherwise, selectable via `OBSIDIAN_ISSUES_PARSER=pyyaml|subset` so both paths stay tested. Python is the one interpreter a development machine can be assumed to have; Node is not, and the tool has to work anywhere an agent harness runs without an install step.
+`obsidian-issues` ships as one `skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py` run by `python3`, importing nothing outside the standard library. Frontmatter is parsed with PyYAML when it is importable and with a vendored subset parser otherwise, selectable via `OBSIDIAN_ISSUES_PARSER=pyyaml|subset` so both paths stay tested. Python is the one interpreter a development machine can be assumed to have; Node is not, and the tool has to work anywhere an agent harness runs without an install step.
 
 ## Considered Options
 

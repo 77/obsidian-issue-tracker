@@ -1,0 +1,54 @@
+# Issue tracker: Obsidian
+
+Issues and specs for this repo live in a Tracker Root inside an Obsidian vault. Use the bundled `obsidian-issues` Python CLI for all operations; it is the only access path, so do not open, glob, grep, or edit tracker notes directly.
+
+## Conventions
+
+- **Run the CLI** from the repository root. Resolve the installed `setup-obsidian-issue-tracker` skill directory from the agent harness's available-skill metadata or instructions; do not hardcode an absolute install path, assume a universal environment variable, or copy the script into this repo.
+
+  ```text
+  python3 "<resolved skill directory>/scripts/obsidian_issues.py" <command> [options]
+  ```
+
+  Python 3 is required. On Windows use `py -3` in place of `python3`. Pass arguments directly; no Bash or POSIX utilities are required.
+- **Configuration**: the committed `.obsidian-issues.json` records `trackers_dir` and `repo_slug` only. The Tracker Root is exactly `<vault>/<trackers-dir>/<repo-slug>/`, with the slug appended once. `trackers_dir` is a relative parent inside the vault and may be nested (`teams/trackers`); it must not include the slug.
+- **Vault location**: resolved from `OBSIDIAN_ISSUES_VAULT`, then from `.obsidian-issues.local.json` holding `{"vault": "<absolute vault path>"}`. The local file is machine-specific, `init` adds it to `.gitignore`, and it must not be committed. No committed file records an absolute vault path.
+- **Verify**: `info --json` reports the resolved Tracker Root, the index note, and the prefix. A tracker is initialized only when it succeeds.
+- **Create an issue**: `create --title "..." --body "..."`. It prints the new ID on stdout; use that ID in later commands rather than searching for the note.
+- **Read an issue**: `view <ID> --json`.
+- **List issues**: `list` excludes closed issues by default; `--state all` or `--all` includes them, `--parent <ID>` narrows to one issue's children, and `--json` emits every property.
+- **Comment on an issue**: `comment <ID> --body "..."` appends a dated, attributed comment.
+- **Apply / remove labels**: `label add <ID> <label>` / `label remove <ID> <label>`. Triage state is a label, not issue state: apply the role string from `triage-labels.md`.
+- **Close**: `comment` the explanation, then `close <ID>`. Closing sets `state` and leaves the note in `issues/`; `archive <ID>` moves a closed note to `archive/` and is a separate step. `reopen` refuses an archived issue, so run `unarchive` first.
+- **Issue IDs** are `<prefix>-<n>`, allocated monotonically across `issues/` and `archive/`, so archiving never recycles an ID.
+- **Confinement**: every path resolves against the Tracker Root and is refused if it leaves it. Traversal, absolute paths, and symlinks pointing out exit non-zero and write nothing.
+- **Exit codes**: zero on success, `1` when the issue or the tracker is not found, `2` on a refusal, with the message on stderr. Read the exit status rather than inferring success from files.
+
+## When a skill says "publish to the issue tracker"
+
+Create an issue with the CLI and keep the printed ID:
+
+```text
+python3 "<resolved skill directory>/scripts/obsidian_issues.py" create --title "..." --body "..." --label <triage-label>
+```
+
+Use `--parent` for a child of a map and `--blocked-by` for each blocker.
+
+## When a skill says "fetch the relevant ticket"
+
+```text
+python3 "<resolved skill directory>/scripts/obsidian_issues.py" view <ID> --json
+```
+
+## Wayfinding operations
+
+Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each **child** is an issue whose `parent` is the map.
+
+- **Map**: `create --title "..." --label wayfinder:map`.
+- **Child ticket**: `create --parent <map> ...`, with the question in the body.
+- **Blocking**: `block <blocker> <blocked>`. A child is unblocked when every ID in its `blocked_by` exists and is `closed`; a blocker ID that names no issue is dangling and holds the child back.
+- **Frontier**: `frontier --map <map>` lists the open, unblocked, unclaimed children.
+- **Claim**: `edit <ID> --assignee <who>` before any work.
+- **Resolve**: append the answer with `comment`, then `close <ID>`.
+
+`frontier` refuses an issue that does not carry `wayfinder:map`, so it does not answer for a spec issue with children. Read the graph directly instead: `list --json --all` returns every issue with `id`, `parent`, `blocked_by`, `state`, `assignee`, and `labels` (only `body` and `comments` are dropped), and `list --parent <ID> --all` narrows it to one issue's children. Filter that in context for the open, unblocked, unassigned children of a spec.

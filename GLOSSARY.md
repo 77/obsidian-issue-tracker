@@ -15,16 +15,24 @@ The skill pack's word for an **Issue** published by `to-tickets`. The tracker ma
 _Avoid_: task
 
 **Tracker**:
-The **Index Note** plus the `issues/` and `archive/` folders it governs, covering one project.
-_Avoid_: board, project, backlog
+One project's **Index Note** and the `issues/` and `archive/` folders it governs.
+_Avoid_: board, backlog
 
 **Index Note**:
 The tracker's root note. Holds the project's **Prefix** and the ordered lists of open and archived **Issues**, and is the entry point for any status view built in Obsidian.
 _Avoid_: config file, root note, home
 
 **Tracker Root**:
-The folder containing the **Index Note**, `issues/`, and `archive/`. A tracker root may hold several **Trackers**; they share the two folders.
-_Avoid_: vault root, project folder
+The project-specific folder containing exactly one **Index Note** and its `issues/`, `archive/`, and `out-of-scope/` folders and base views.
+_Avoid_: vault root, shared tracker folder
+
+**Trackers Directory**:
+The configurable relative parent directory inside the **Vault** under which each repository has one child **Tracker Root**.
+_Avoid_: tracker root
+
+**Repo Slug**:
+The single path-component project identifier naming the child **Tracker Root** under the **Trackers Directory**. It defaults to the repository directory's actual name. Equal slugs under the same Trackers Directory intentionally identify the same project and resolve to the same Tracker Root; independent projects, including repositories with the same name, must choose distinct slugs.
+_Avoid_: issue ID, multi-index key
 
 **Confinement**:
 The rule that the tracker reads and writes nothing outside its **Tracker Root**. Enforced in one path-resolution chokepoint, and proven by a test.
@@ -74,12 +82,20 @@ _Avoid_: status, triage state
 The **Issue** labelled `wayfinder:map` that indexes a wayfinding effort and holds its destination, decisions so far, and fog.
 _Avoid_: epic, parent issue, roadmap
 
+**Spec**:
+The **Issue** published by `to-spec` that states a problem, its solution, and the decisions taken, and whose children are the **Tickets** that implement it. A **Map**'s destination is often a **Spec**, giving the hierarchy Map → Spec → Tickets.
+_Avoid_: plan, design doc, requirements
+
+**Task Graph**:
+The **Tickets** under one **Spec**, taken together with their **Blocked By** edges. The **Tickets** are not an ordered list of steps; the graph is what makes a **Frontier** meaningful.
+_Avoid_: checklist, backlog, plan
+
 **Blocked By**:
 The **Issue IDs** that must be closed before an **Issue** can start.
 _Avoid_: depends on, prerequisite
 
 **Frontier**:
-The open, unblocked, unclaimed **Issues** of a **Map**: the ones takeable now.
+The open, unblocked, unclaimed children of a parent **Issue**: the ones takeable now. A parent is a **Map** (its decision tickets) or a **Spec** (its **Task Graph**); `implement-spec` works a **Spec**'s frontier, `wayfinder` works a **Map**'s.
 _Avoid_: backlog, ready queue
 
 ### Vault

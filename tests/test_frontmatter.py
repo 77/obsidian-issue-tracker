@@ -77,7 +77,7 @@ class FrontmatterContract:
             "init",
             "--vault",
             str(self.vault),
-            "--tracker-root",
+            "--trackers-dir",
             "tracker",
             "--prefix",
             "OIT",
@@ -85,7 +85,7 @@ class FrontmatterContract:
             "2026-12-28",
         )
         self.assertEqual(result.returncode, 0, result)
-        return self.vault / "tracker" / "index.md"
+        return self.vault / "tracker" / "repo" / "index.md"
 
     def info_frontmatter(self):
         result = self.run_cli("info", "--json", env=self.parser_env())

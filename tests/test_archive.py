@@ -172,7 +172,7 @@ class ArchivedIssuesLeaveTheViews(ArchiveCase):
         issue_id = self.make("Finished work")
         self.close(issue_id)
         self.run_cli("archive", issue_id, env=self.cli_env)
-        archived_path = "tracker/archive/%s.md" % issue_id
+        archived_path = "tracker/repo/archive/%s.md" % issue_id
         self.assertTrue((self.vault / archived_path).is_file())
 
         for name in ("board.base", "issues.base"):
@@ -245,8 +245,8 @@ class ArchiveClosedRequiresAnIndexNote(VaultCase):
 
     def setUp(self):
         super().setUp()
-        self.write_config(tracker_root="tracker")
-        (self.vault / "tracker").mkdir()
+        self.write_config(trackers_dir="tracker")
+        (self.vault / "tracker" / "repo").mkdir(parents=True)
 
     def test_archive_closed_refuses_a_folder_with_no_index_note(self):
         result = self.run_cli("archive", "--closed", env=self.cli_env)
