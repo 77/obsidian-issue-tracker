@@ -14,7 +14,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 
 ### Coding standards
 
-Python files use `_`; every other tracked file and directory uses `-`. Shipped skill scripts stay stdlib-only and single-file. See `CODING_STANDARDS.md`.
+See `CODING_STANDARDS.md`.
 
 ### Tests
 
