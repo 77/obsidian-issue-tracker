@@ -82,4 +82,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
           ASSET_PATH: dist/setup-obsidian-issue-tracker-${{ needs.build-skill.outputs.full-sem-ver }}.zip
-        run: bash scripts/publish_release_asset.sh "$RELEASE_TAG" "$ASSET_PATH"
+        run: bash scripts/publish-release-asset.sh "$RELEASE_TAG" "$ASSET_PATH"

@@ -84,7 +84,7 @@ class BuildArtifact(unittest.TestCase):
         self.assertIn("needs.build-skill.outputs.full-sem-ver", workflow)
         self.assertIn("github.event.release.tag_name", workflow)
         self.assertIn("github.ref_name", workflow)
-        self.assertIn("scripts/publish_release_asset.sh", workflow)
+        self.assertIn("scripts/publish-release-asset.sh", workflow)
         self.assertIn(
             "group: skill-release-${{ github.event.release.tag_name || github.ref_name }}",
             workflow,
@@ -171,7 +171,7 @@ class BuildArtifact(unittest.TestCase):
                     "FAKE_RELEASE_ASSETS": str(state),
                 }
             )
-            uploader = ROOT / "scripts" / "publish_release_asset.sh"
+            uploader = ROOT / "scripts" / "publish-release-asset.sh"
 
             payloads = (
                 {"event_name": "push", "ref_name": "v1.2.3"},
@@ -209,7 +209,7 @@ class BuildArtifact(unittest.TestCase):
             )
 
     def test_release_asset_uploader_skips_missing_and_draft_releases_and_clobbers_published_asset(self):
-        uploader = ROOT / "scripts" / "publish_release_asset.sh"
+        uploader = ROOT / "scripts" / "publish-release-asset.sh"
         self.assertTrue(uploader.is_file())
         with tempfile.TemporaryDirectory() as temporary:
             temp = Path(temporary)
