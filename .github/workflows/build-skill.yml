@@ -24,7 +24,7 @@ jobs:
       full-sem-ver: ${{ steps.gitversion.outputs.fullSemVer }}
     steps:
       - name: Check out full history and tags
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -69,7 +69,7 @@ jobs:
       contents: write
     steps:
       - name: Check out the release uploader
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Download the exact versioned build artifact
         uses: actions/download-artifact@v4
