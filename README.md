@@ -6,10 +6,14 @@ issue tracking and human reading of that tracking share one set of files.
 The tracker is a single-file Python 3 CLI with no dependencies outside the standard library. It
 ships as the `setup-obsidian-issue-tracker` skill, which configures a repository to use it.
 
+This tracker is designed to plug into [Matt Pocock's workflow](https://www.aihero.dev/skills). 
+While this tracker is useful on its own, it is best utilitized when paired with this workflow.
+
 ## The CLI
 
-`skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py` is the only access path to the
-tracker. Do not open, glob, grep, or edit tracker notes directly.
+The `skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py` CLI handles issue management
+so the tracker files are consistent and ordered instead of letting an agent access vault files 
+directly. The CLI supports the following commands:
 
 | Command | What it does |
 | --- | --- |
@@ -30,8 +34,9 @@ tracker. Do not open, glob, grep, or edit tracker notes directly.
 Exit codes are `0` on success, `1` when the issue or tracker is not found, and `2` on a refusal,
 with the message on stderr.
 
-Every path resolves against the tracker root and is refused if it leaves it. Traversal, absolute
-paths, and symlinks pointing out exit non-zero and write nothing.
+The CLI contrains access to the tracker root configured in `.obsidian-issues.json` and will
+reject any reads or writes that attempt to leave this folder. This is to prevent an agent from
+accessing or modifying other files in your Obsidian vault.
 
 ## Use it
 
@@ -45,8 +50,9 @@ python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py comment O
 python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py close OIT-1
 ```
 
-`create` prints the new issue ID; use that ID in later commands rather than searching for the note.
-Closing sets `state` and leaves the note in `issues/`; `archive` is a separate step.
+The `create` command prints the new issue ID for use in later commands. Closing sets the issue's 
+`state` and leaves the file in the `issues/` folder. Archiving an issue with the `archive` command 
+is a separate from closing.
 
 ## Install the skill
 
@@ -62,12 +68,8 @@ From a release ZIP: download `setup-obsidian-issue-tracker-<version>.zip` from t
 releases and extract it into your agent skills directory, for example `~/.agents/skills`, so the
 skill lands at `~/.agents/skills/setup-obsidian-issue-tracker/`.
 
-Either way the skill needs Python 3, and its setup flow requires the `setup-matt-pocock-skills`
-skill:
-
-```bash
-npx skills@latest add mattpocock/skills --skill=setup-matt-pocock-skills
-```
+The skill needs Python 3 and its setup flow requires the `setup-matt-pocock-skills` skill. See
+[mattpocock/skills](https://github.com/mattpocock/skills) for installation instructions.
 
 ## Configure a repository
 
@@ -110,12 +112,3 @@ prefix. Re-running `init` preserves existing issues, the index note, and user-ed
 ```bash
 python3 -m unittest discover -s tests
 ```
-
-The acceptance suite takes about 40 seconds. CI runs it on every push and pull request.
-
-## Docs
-
-- `docs/agents/issue-tracker.md` — tracker conventions and command surface
-- `GLOSSARY.md` — domain vocabulary
-- `docs/adr/` — architecture decisions
-- `CODING_STANDARDS.md` — checkable repository rules
