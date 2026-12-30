@@ -51,9 +51,38 @@ class SkillPackage(unittest.TestCase):
         self.assertIn("approval", text.lower())
         self.assertIn("scripts/obsidian_issues.py", text)
 
-    def test_other_tracker_template_describes_cli_and_all_canonical_labels(self):
+    def test_other_tracker_template_follows_the_matt_tracker_skeleton(self):
         self.assertTrue(TEMPLATE.is_file())
         text = TEMPLATE.read_text(encoding="utf-8")
+        headings = re.findall(r"(?m)^## (.+)$", text)
+        self.assertEqual(
+            headings,
+            [
+                "Conventions",
+                'When a skill says "publish to the issue tracker"',
+                'When a skill says "fetch the relevant ticket"',
+                "Wayfinding operations",
+            ],
+        )
+        self.assertTrue(text.startswith("# Issue tracker: Obsidian\n"))
+        for detail in (
+            "OBSIDIAN_ISSUES_VAULT",
+            ".obsidian-issues.local.json",
+            "trackers_dir",
+            "repo_slug",
+            "Python 3",
+            "Windows",
+        ):
+            with self.subTest(detail=detail):
+                self.assertIn(detail, text)
+        self.assertIn("scripts/obsidian_issues.py", text)
+        self.assertIn("<vault>/<trackers-dir>/<repo-slug>", text)
+        self.assertIn("info --json", text)
+
+    def test_triage_labels_live_in_their_own_doc_not_the_tracker_template(self):
+        template = TEMPLATE.read_text(encoding="utf-8")
+        labels_doc = ROOT / "docs" / "agents" / "triage-labels.md"
+        tracker_doc = ROOT / "docs" / "agents" / "issue-tracker.md"
         for role in (
             "needs-triage",
             "needs-info",
@@ -62,22 +91,13 @@ class SkillPackage(unittest.TestCase):
             "wontfix",
         ):
             with self.subTest(role=role):
-                self.assertIn(role, text)
-        for detail in (
-            "OBSIDIAN_ISSUES_VAULT",
-            ".obsidian-issues.local.json",
-            "trackers_dir",
-            "repo_slug",
-            "Python 3",
-            "Windows",
-            "GLOSSARY.md",
-            "docs/adr/",
-        ):
-            with self.subTest(detail=detail):
-                self.assertIn(detail, text)
-        self.assertIn("scripts/obsidian_issues.py", text)
-        self.assertIn("<vault>/<trackers-dir>/<repo-slug>", text)
-        self.assertIn("info --json", text)
+                self.assertNotIn(role, template)
+                self.assertNotIn(role, tracker_doc.read_text(encoding="utf-8"))
+                self.assertIn(role, labels_doc.read_text(encoding="utf-8"))
+        self.assertNotIn("Triage-label mapping", template)
+        self.assertIn("triage-labels.md", template)
+        self.assertNotIn("GLOSSARY.md", template)
+        self.assertNotIn("docs/adr/", template)
 
     def test_bundled_cli_runs_with_python_stdlib_and_reinitializes_safely(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,78 +1,30 @@
-# Issue tracker: obsidian-issues CLI
+# Issue tracker: Obsidian
 
-Issues for this repo live in a tracker inside an Obsidian vault, and the
-`obsidian-issues` CLI is the only access path to them. Do not open, glob, grep, or
-edit tracker files directly: the CLI is what knows the tracker root, and it is the
-only thing that keeps an agent inside it.
+Issues for this repo live in a Tracker Root inside an Obsidian vault. Use the `obsidian-issues` Python CLI for all operations; it is the only access path, so do not open, glob, grep, or edit tracker notes directly.
 
-## Access path
+## Conventions
 
-Run the CLI from the repo root:
+- **Run the CLI** from the repo root:
 
-```
-python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py <command> [options]
-```
+  ```text
+  python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py <command> [options]
+  ```
 
-- `init` creates the committed `.obsidian-issues.json`, which records the
-  vault-relative `trackers_dir` and the effective `repo_slug`, and appends the
-  gitignored `.obsidian-issues.local.json` to `.gitignore`. Neither file is in the
-  tree before the first `init`.
-- The vault location comes from `OBSIDIAN_ISSUES_VAULT`, or from the gitignored
-  `.obsidian-issues.local.json` when that variable is unset.
-- Neither file records an absolute vault path, and neither should. The vault lives
-  wherever the human keeps it; the tracker is reached by name, not by path.
+  A consuming repo resolves the installed skill directory from the agent harness's available-skill metadata or instructions instead of this repo-relative path. Python 3 is required; on Windows use `py -3` in place of `python3`.
+- **Configuration**: the committed `.obsidian-issues.json` records `trackers_dir` and `repo_slug` only. The Tracker Root is exactly `<vault>/<trackers-dir>/<repo-slug>/`, with the slug appended once. `trackers_dir` is a relative parent inside the vault and may be nested (`teams/trackers`); it must not include the slug. `init` creates the committed file and appends the gitignored `.obsidian-issues.local.json` to `.gitignore`; neither exists before the first `init`.
+- **Vault location**: resolved from `OBSIDIAN_ISSUES_VAULT`, then from `.obsidian-issues.local.json` holding `{"vault": "<absolute vault path>"}`. The local file is machine-specific and must not be committed. Neither file records an absolute vault path: the vault is reached by name, not by path.
+- **Verify**: `info --json` reports the resolved Tracker Root, the index note, and the prefix. A tracker is initialized only when it succeeds.
+- **Create an issue**: `create --title "..." --body "..."`. It prints the new ID on stdout; use that ID in later commands rather than searching for the note.
+- **Read an issue**: `view <ID> --json`.
+- **List issues**: `list` excludes closed issues by default; `--state all` or `--all` includes them, `--parent <ID>` narrows to one issue's children, and `--json` emits every property.
+- **Comment on an issue**: `comment <ID> --body "..."` appends a dated, attributed comment.
+- **Apply / remove labels**: `label add <ID> <label>` / `label remove <ID> <label>`. Triage state is a label, not issue state: apply the role string from `triage-labels.md`.
+- **Close**: `comment` the explanation, then `close <ID>`. Closing sets `state` and leaves the note in `issues/`; `archive <ID>` moves a closed note to `archive/` and is a separate step (ADR 0005). `reopen` refuses an archived issue, so run `unarchive` first.
+- **Issue IDs** are `<prefix>-<n>`, allocated monotonically across `issues/` and `archive/`, so archiving never recycles an ID (ADR 0004).
+- **Confinement**: every path resolves against the Tracker Root and is refused if it leaves it. Traversal, absolute paths, and symlinks pointing out exit non-zero and write nothing (ADR 0007).
+- **Exit codes**: zero on success, `1` when the issue or the tracker is not found, `2` on a refusal, with the message on stderr. Read the exit status rather than inferring success from files.
 
-## Project-specific Tracker Root
-
-Initialize with a relative parent directory and a project slug:
-
-```
-python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py init --trackers-dir trackers --prefix OIT
-```
-
-`--trackers-dir` may be nested (for example `teams/trackers`) and is resolved
-inside the Vault. `--repo-slug` names exactly one child Tracker Root; when omitted,
-the CLI uses the actual repository directory name. Thus the resolved Tracker Root
-is exactly `<vault>/<trackers-dir>/<repo-slug>/`. The committed config stores only
-those two relative identity values, so the slug is appended once at resolution,
-not pre-appended in `trackers_dir`.
-
-Each project identity owns its own `index.md`, `issues/`, `archive/`, `out-of-scope/`,
-`board.base`, and `issues.base` beneath that root. The `repo_slug` is that identity:
-repositories in separate checkouts using the same slug under one `trackers_dir`
-intentionally share a Tracker Root. Independent projects must use distinct slugs;
-repositories with the same actual name need an explicit unique slug when they are
-not the same project. Do not create multiple Index Notes inside one root.
-Invalid/empty values, absolute paths,
-traversal, and symlinks escaping the selected parent or Vault are refused before
-initialization writes. Re-running `init` preserves existing issue notes, the Index
-Note, and user-edited base views. Updating a legacy config that contains only
-`tracker_root` requires running `init` with the new `--trackers-dir` contract; the
-CLI does not move or delete the old tracker contents.
-
-Every path inside the tracker is resolved against the tracker root and refused if
-it leaves it (ADR 0007). Traversal, absolute paths, and symlinks pointing out exit
-non-zero and write nothing.
-
-The one documented exception is the repo root, not the tracker root: `init` writes
-`.obsidian-issues.json`, reads `.obsidian-issues.local.json`, and appends
-`.obsidian-issues.local.json` to `.gitignore`, all at the repo root as the spec
-mandates. Those three are the only paths outside the tracker root the CLI touches,
-and none of them is inside the vault.
-
-## Divergence from the local-markdown template
-
-The skill pack's local-markdown tracker records triage state as a `Status:` line
-near the top of each issue file. This tracker does not. State lives in frontmatter
-properties:
-
-- `state` is `open` or `closed`.
-- The triage role is a label, one of the five strings in `triage-labels.md`
-  (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`).
-
-There is no `Status:` line to read or write, and one added by hand is ignored.
-Closing sets `state` and leaves the note in place; archiving moves a closed note to
-`archive/`. The two are distinct (ADR 0005).
+The one documented exception to confinement is the repo root, not the Tracker Root: `init` writes `.obsidian-issues.json`, reads `.obsidian-issues.local.json`, and appends `.obsidian-issues.local.json` to `.gitignore`, all at the repo root as the spec mandates. Those three are the only paths outside the Tracker Root the CLI touches, and none of them is inside the vault.
 
 ## Layout
 
@@ -86,9 +38,9 @@ Closing sets `state` and leaves the note in place; archiving moves a closed note
   issues.base     table of open issues
 ```
 
-Issue IDs are `<prefix>-<n>`, allocated monotonically across `issues/` and
-`archive/`, so archiving never recycles an ID. The index note's presence is what
-identifies a tracker root.
+Each project identity owns its own `index.md`, `issues/`, `archive/`, `out-of-scope/`, `board.base`, and `issues.base` beneath that root. The `repo_slug` is that identity: repositories in separate checkouts using the same slug under one `trackers_dir` intentionally share a Tracker Root. Independent projects must use distinct slugs; repositories with the same actual name need an explicit unique slug when they are not the same project. Do not create multiple Index Notes inside one root.
+
+Invalid or empty values, absolute paths, traversal, and symlinks escaping the selected parent or vault are refused before initialization writes. Re-running `init` preserves existing issue notes, the Index Note, and user-edited base views. Updating a legacy config that contains only `tracker_root` requires running `init` with the new `--trackers-dir` contract; the CLI does not move or delete the old tracker contents.
 
 ## Command surface
 
@@ -108,64 +60,35 @@ identifies a tracker root.
 | `block` / `unblock`       | Record or remove a blocking edge                           |
 | `frontier`                | List a map's open, unblocked, unclaimed children           |
 
-Every read command accepts `--json`. Exit codes are meaningful: zero on success,
-`1` when the issue or the tracker is not found, `2` on a refusal, with the message
-on stderr.
-
-`reopen` refuses an archived issue: reopening it in place would leave the index
-note and `list` disagreeing, so run `unarchive` first.
-
-`info` and `commands` are meta commands: `info` reports the resolved tracker root
-and the index note's properties, and `commands` lists the command table without
-needing a tracker at all. Both are deliberate additions to the spec's command
-surface, as are the global `--repo-root` flag, `init --vault`, `init --created`,
-and `create --assignee`.
+`info` and `commands` are meta commands: `info` reports the resolved tracker root and the index note's properties, and `commands` lists the command table without needing a tracker at all. Both are deliberate additions to the spec's command surface, as are the global `--repo-root` flag, `init --vault`, `init --created`, and `create --assignee`.
 
 ## When a skill says "publish to the issue tracker"
 
-```
-python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py create --title "..." --body "..." --label ready-for-agent
+```text
+python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py create --title "..." --body "..." --label <triage-label>
 ```
 
-Use `--parent` for a child of a map and `--blocked-by` for each blocker. The
-command prints the new issue ID; use that ID in later commands rather than
-searching for the note.
+Use `--parent` for a child of a map and `--blocked-by` for each blocker. The command prints the new issue ID; use that ID in later commands rather than searching for the note.
 
 ## When a skill says "fetch the relevant ticket"
 
-```
+```text
 python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py view <ID> --json
 ```
 
 ## Wayfinding operations
 
-Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each
-**child** is an issue whose `parent` is the map.
+Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each **child** is an issue whose `parent` is the map.
 
 - **Map**: `create --title "..." --label wayfinder:map`.
-- **Child**: `create --parent <map> ...`, with the question in the body.
-- **Blocking**: `block <blocker> <blocked>`. A child is unblocked when every ID in
-  its `blocked_by` exists and is `closed`; a blocker ID that names no issue is
-  dangling and holds the child back.
-- **Frontier**: `frontier --map <map>` lists the open, unblocked, unclaimed
-  children.
+- **Child ticket**: `create --parent <map> ...`, with the question in the body.
+- **Blocking**: `block <blocker> <blocked>`. A child is unblocked when every ID in its `blocked_by` exists and is `closed`; a blocker ID that names no issue is dangling and holds the child back.
+- **Frontier**: `frontier --map <map>` lists the open, unblocked, unclaimed children.
 - **Claim**: `edit <ID> --assignee <who>` before any work.
 - **Resolve**: append the answer with `comment`, then `close <ID>`.
 
-`frontier` refuses an issue that does not carry `wayfinder:map`, so it does not
-answer for a spec issue with children. Read the graph directly instead:
-
-```
-python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py list --json --all
-```
-
-`list --json` drops only `body` and `comments`, so every issue arrives with `id`,
-`parent`, `blocked_by`, `state`, `assignee`, and `labels`: one call returns the
-whole task graph. `list --parent <ID> --all` narrows it to one issue's children.
-Filter that in context for the open, unblocked, unassigned children of a spec.
+`frontier` refuses an issue that does not carry `wayfinder:map`, so it does not answer for a spec issue with children. Read the graph directly instead: `list --json --all` returns every issue with `id`, `parent`, `blocked_by`, `state`, `assignee`, and `labels` (only `body` and `comments` are dropped), and `list --parent <ID> --all` narrows it to one issue's children. Filter that in context for the open, unblocked, unassigned children of a spec.
 
 ## Out of scope here
 
-Enabling the official Obsidian CLI for a vault at setup time (user stories 51–52)
-lives in the separate skills repository, not in this tracker. This repo neither
-shells out to that CLI nor documents its enablement (ADR 0006).
+Enabling the official Obsidian CLI for a vault at setup time (user stories 51–52) lives in the separate skills repository, not in this tracker. This repo neither shells out to that CLI nor documents its enablement (ADR 0006).
