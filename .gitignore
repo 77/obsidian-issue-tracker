@@ -3,3 +3,4 @@
 
 # Python bytecode left by running the acceptance suite
 __pycache__/
+.obsidian-issues.local.json

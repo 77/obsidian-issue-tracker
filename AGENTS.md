@@ -11,3 +11,7 @@ Five canonical roles mapped to `needs-triage`, `needs-info`, `ready-for-agent`, 
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### Tests
+
+`python3 -m unittest discover -s tests` runs the acceptance suite (~40s). CI runs it on every push and PR.

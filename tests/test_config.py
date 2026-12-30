@@ -1,8 +1,12 @@
 """Acceptance tests for tracker configuration resolution."""
 
 import json
+import unittest
+from pathlib import Path
 
 from support import LOCAL_CONFIG_FILENAME, VAULT_ENV, VaultCase
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class ConfigResolution(VaultCase):
@@ -81,6 +85,24 @@ class ConfigResolution(VaultCase):
 
         self.assertEqual(result.returncode, 0, result)
         self.assertNotIn(str(self.vault), result.stdout)
+
+
+class RepositoryOwnConfig(unittest.TestCase):
+    """This repository's committed config must satisfy the contract its docs describe.
+
+    Every other case here builds a disposable repo, so nothing caught the committed
+    config drifting to the legacy `tracker_root` shape while the CLI moved on.
+    """
+
+    def test_committed_config_uses_trackers_dir_and_repo_slug(self):
+        path = REPO_ROOT / ".obsidian-issues.json"
+        self.assertTrue(path.is_file(), "%s is missing" % path)
+        config = json.loads(path.read_text(encoding="utf-8"))
+
+        self.assertEqual(set(config), {"trackers_dir", "repo_slug"})
+        self.assertEqual(config["repo_slug"], "obsidian_issue_tracker")
+        self.assertFalse(Path(config["trackers_dir"]).is_absolute())
+        self.assertNotIn("..", Path(config["trackers_dir"]).parts)
 
 
 class StartupRefusals(VaultCase):

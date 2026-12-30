@@ -152,6 +152,18 @@ Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each
 - **Claim**: `edit <ID> --assignee <who>` before any work.
 - **Resolve**: append the answer with `comment`, then `close <ID>`.
 
+`frontier` refuses an issue that does not carry `wayfinder:map`, so it does not
+answer for a spec issue with children. Read the graph directly instead:
+
+```
+python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py list --json --all
+```
+
+`list --json` drops only `body` and `comments`, so every issue arrives with `id`,
+`parent`, `blocked_by`, `state`, `assignee`, and `labels`: one call returns the
+whole task graph. `list --parent <ID> --all` narrows it to one issue's children.
+Filter that in context for the open, unblocked, unassigned children of a spec.
+
 ## Out of scope here
 
 Enabling the official Obsidian CLI for a vault at setup time (user stories 51–52)

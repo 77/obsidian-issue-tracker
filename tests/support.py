@@ -17,8 +17,13 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "skills" / "setup-obsidian-issue-tracker" / "scripts" / "obsidian_issues.py"
 
+# The interpreter every CLI subprocess runs on. OBSIDIAN_ISSUES_TEST_PYTHON pins it
+# so CI can test a specific version instead of whatever /usr/bin/python3 happens to be.
 _CANDIDATE = Path("/usr/bin/python3")
-PYTHON = str(_CANDIDATE) if _CANDIDATE.exists() else sys.executable
+PYTHON = (
+    os.environ.get("OBSIDIAN_ISSUES_TEST_PYTHON")
+    or (str(_CANDIDATE) if _CANDIDATE.exists() else sys.executable)
+)
 
 CONFIG_FILENAME = ".obsidian-issues.json"
 LOCAL_CONFIG_FILENAME = ".obsidian-issues.local.json"
