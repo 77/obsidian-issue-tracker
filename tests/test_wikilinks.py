@@ -264,6 +264,44 @@ class ABareIssueIdInABodyBecomesAWikilink(WikilinkCase):
         )
 
 
+class ABareIssueIdInACommentBecomesAWikilink(WikilinkCase):
+    def test_comment_links_a_bare_issue_id(self):
+        self.create("The target")
+        self.create("The referrer")
+
+        added = self.run_cli(
+            "comment", "OIT-2", "--body", "Blocked by OIT-1.", env=self.cli_env
+        )
+
+        self.assertEqual(added.returncode, 0, added)
+        self.assertEqual(
+            self.view("OIT-2")["comments"][0]["body"], "Blocked by [[OIT-1]]."
+        )
+        self.assertIn("[[OIT-1]]", self.note("OIT-2").read_text(encoding="utf-8"))
+
+    def test_a_comment_wikilink_survives_a_later_edit(self):
+        self.create("The target")
+        self.create("The referrer")
+        self.run_cli("comment", "OIT-2", "--body", "See OIT-1.", env=self.cli_env)
+
+        edited = self.run_cli("edit", "OIT-2", "--title", "Renamed", env=self.cli_env)
+
+        self.assertEqual(edited.returncode, 0, edited)
+        self.assertEqual(self.view("OIT-2")["comments"][0]["body"], "See [[OIT-1]].")
+
+    def test_a_comment_leaves_an_id_shaped_token_alone(self):
+        self.create("The target")
+        self.create("The referrer")
+
+        self.run_cli(
+            "comment", "OIT-2", "--body", "Encoded as UTF-8.", env=self.cli_env
+        )
+
+        self.assertEqual(
+            self.view("OIT-2")["comments"][0]["body"], "Encoded as UTF-8."
+        )
+
+
 class TheIndexKeepsItsWikilinks(WikilinkCase):
     def test_index_md_still_renders_wikilink_entries(self):
         self.create("First")

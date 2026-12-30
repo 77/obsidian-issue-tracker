@@ -885,7 +885,10 @@ def render_issue_note(parser, issue, comments_tail=None, known_ids=None):
             heading = comment["date"]
             if comment["author"]:
                 heading = "%s %s %s" % (heading, COMMENT_SEPARATOR, comment["author"])
-            parts.append("\n### %s\n\n%s\n" % (heading, comment["body"]))
+            text = comment["body"]
+            if known_ids is not None:
+                text = _link_issue_references(text, known_ids)
+            parts.append("\n### %s\n\n%s\n" % (heading, text))
     return "".join(parts)
 
 
@@ -1201,6 +1204,10 @@ def cmd_comment(args, context):
     body = (args.body or "").strip("\n")
     if not body.strip():
         raise TrackerError("a comment needs a non-empty --body")
+
+    body = _link_issue_references(
+        body, [item["id"] for item in collect_issues(context)]
+    )
 
     date = (args.date or "").strip() or _today()
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
