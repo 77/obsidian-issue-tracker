@@ -253,7 +253,7 @@ class EveryCommandRefusesAnEscapingPath(VaultCase):
         "comment": ["{map}", "--body", "a comment"],
         "create": ["--title", "an issue"],
         "edit": ["{map}", "--title", "a title"],
-        "frontier": ["--map", "{map}"],
+        "frontier": ["--parent", "{map}"],
         "init": [
             "--vault",
             "{vault}",

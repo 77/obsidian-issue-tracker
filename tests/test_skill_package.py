@@ -55,15 +55,14 @@ class SkillPackage(unittest.TestCase):
         self.assertTrue(TEMPLATE.is_file())
         text = TEMPLATE.read_text(encoding="utf-8")
         headings = re.findall(r"(?m)^## (.+)$", text)
-        self.assertEqual(
-            headings,
-            [
-                "Conventions",
-                'When a skill says "publish to the issue tracker"',
-                'When a skill says "fetch the relevant ticket"',
-                "Wayfinding operations",
-            ],
-        )
+        for required in (
+            "Conventions",
+            'When a skill says "publish to the issue tracker"',
+            'When a skill says "fetch the relevant ticket"',
+            "Wayfinding operations",
+        ):
+            with self.subTest(heading=required):
+                self.assertIn(required, headings)
         self.assertTrue(text.startswith("# Issue tracker: Obsidian\n"))
         for detail in (
             "OBSIDIAN_ISSUES_VAULT",

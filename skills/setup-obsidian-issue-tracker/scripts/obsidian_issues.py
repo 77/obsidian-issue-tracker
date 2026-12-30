@@ -39,7 +39,6 @@ BOARD_BASENAME = "board.base"
 ISSUES_BASENAME = "issues.base"
 
 COMMENTS_HEADING = "## Comments"
-WAYFINDER_LABEL = "wayfinder:map"
 ISSUE_ID_PATTERN = re.compile(r"^(?P<prefix>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*)-(?P<number>\d+)$")
 COMMENT_SEPARATOR = "\u2014"
 
@@ -625,6 +624,34 @@ def _dedupe(values):
     return seen
 
 
+#: The markers that make a value a wikilink rather than a bare issue ID.
+WIKILINK_MARKERS = ("[[", "]]")
+
+
+def _refuse_wikilink(property_name, value, where=None):
+    """Refuse a wikilink where frontmatter expects a bare issue ID.
+
+    `parent` and `blocked_by` are compared as bare IDs by every graph query, so a
+    link written here silently drops the issue out of `list --parent` and
+    `frontier`. Bodies are prose and keep their wikilinks; only frontmatter is
+    checked.
+    """
+    text = "" if value is None else str(value)
+    if not any(marker in text for marker in WIKILINK_MARKERS):
+        return
+    location = "%s: " % where if where else ""
+    raise TrackerError(
+        "%s%s takes a bare issue ID, not a wikilink: %s"
+        % (location, property_name, text)
+    )
+
+
+def _refuse_wikilinks(property_name, values, where=None):
+    """The list form: `blocked_by` holds many IDs, so every element is checked."""
+    for value in values or ():
+        _refuse_wikilink(property_name, value, where)
+
+
 def _issue_relative(dirname, issue_id):
     return "%s/%s.md" % (dirname, issue_id)
 
@@ -731,6 +758,10 @@ def load_issue(context, relative, path):
     }
     if record["id"] is None:
         return None
+    # A hand-edited note is caught here, so every command that walks the graph
+    # fails loudly instead of quietly leaving the issue out of its results.
+    _refuse_wikilink("parent", record["parent"], relative)
+    _refuse_wikilinks("blocked_by", record["blocked_by"], relative)
     _block, raw_body = split_frontmatter(text)
     body, comments = split_comments(raw_body)
     record["path"] = relative
@@ -807,9 +838,42 @@ def _frontmatter_mapping(issue):
     return {key: issue[key] for key in FRONTMATTER_KEYS}
 
 
-def render_issue_note(parser, issue, comments_tail=None):
+WIKILINK_PATTERN = re.compile(r"(\[\[[^\]]*\]\])")
+BARE_ISSUE_ID_PATTERN = re.compile(
+    r"(?<![\w-])([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+)(?![\w-])"
+)
+
+
+def _link_issue_references(body, known_ids):
+    """Rewrite bare issue IDs in body prose as Obsidian wikilinks.
+
+    Only IDs the tracker actually holds are linked, so text that merely looks like
+    an ID (a standard such as UTF-8) is left alone. Existing wikilinks are split
+    out and rejoined verbatim, which keeps the rewrite idempotent.
+    """
+    if not body or not known_ids:
+        return body
+    known = {value.upper() for value in known_ids}
+    pieces = WIKILINK_PATTERN.split(body)
+    for index, piece in enumerate(pieces):
+        if index % 2:
+            continue
+        pieces[index] = BARE_ISSUE_ID_PATTERN.sub(
+            lambda match: (
+                "[[%s]]" % match.group(1)
+                if match.group(1).upper() in known
+                else match.group(0)
+            ),
+            piece,
+        )
+    return "".join(pieces)
+
+
+def render_issue_note(parser, issue, comments_tail=None, known_ids=None):
     frontmatter = _frontmatter_mapping(issue)
     body = issue["body"].strip("\n")
+    if known_ids is not None:
+        body = _link_issue_references(body, known_ids)
     parts = ["---\n", parser.dumps(frontmatter), "---\n"]
     if body:
         parts.append("\n%s\n" % body)
@@ -821,7 +885,10 @@ def render_issue_note(parser, issue, comments_tail=None):
             heading = comment["date"]
             if comment["author"]:
                 heading = "%s %s %s" % (heading, COMMENT_SEPARATOR, comment["author"])
-            parts.append("\n### %s\n\n%s\n" % (heading, comment["body"]))
+            text = comment["body"]
+            if known_ids is not None:
+                text = _link_issue_references(text, known_ids)
+            parts.append("\n### %s\n\n%s\n" % (heading, text))
     return "".join(parts)
 
 
@@ -993,6 +1060,8 @@ def cmd_create(args, context):
     title = (args.title or "").strip()
     if not title:
         raise TrackerError("an issue needs a non-empty --title")
+    _refuse_wikilink("parent", args.parent)
+    _refuse_wikilinks("blocked_by", args.blocked_by)
 
     index = context.require_index_note()
     prefix = _as_text(context.read_frontmatter(index).get("prefix"))
@@ -1019,7 +1088,14 @@ def cmd_create(args, context):
     relative = _issue_relative(ISSUES_DIRNAME, issue_id)
     target = context.resolve(relative)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(render_issue_note(context.parser, issue), encoding="utf-8")
+    target.write_text(
+        render_issue_note(
+            context.parser,
+            issue,
+            known_ids=[item["id"] for item in collect_issues(context)],
+        ),
+        encoding="utf-8",
+    )
 
     refresh_index(context, collect_issues(context))
     sys.stdout.write("%s\n" % issue_id)
@@ -1069,6 +1145,8 @@ def cmd_edit(args, context):
             "edit needs at least one of --title, --body, --label, --assignee, "
             "--parent, or --blocked-by"
         )
+    _refuse_wikilink("parent", args.parent)
+    _refuse_wikilinks("blocked_by", args.blocked_by)
 
     if args.title is not None:
         title = args.title.strip()
@@ -1093,7 +1171,13 @@ def cmd_edit(args, context):
     _frontmatter, raw_body = split_frontmatter(text)
     _body, comments_tail = split_comments_tail(raw_body)
     path.write_text(
-        render_issue_note(context.parser, issue, comments_tail), encoding="utf-8"
+        render_issue_note(
+            context.parser,
+            issue,
+            comments_tail,
+            known_ids=[item["id"] for item in collect_issues(context)],
+        ),
+        encoding="utf-8",
     )
 
     refresh_index(context, collect_issues(context))
@@ -1120,6 +1204,10 @@ def cmd_comment(args, context):
     body = (args.body or "").strip("\n")
     if not body.strip():
         raise TrackerError("a comment needs a non-empty --body")
+
+    body = _link_issue_references(
+        body, [item["id"] for item in collect_issues(context)]
+    )
 
     date = (args.date or "").strip() or _today()
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
@@ -1379,22 +1467,22 @@ def _blockers_satisfied(issue, by_id):
 
 
 def cmd_frontier(args, context):
-    map_issue = find_issue(context, args.map)
-    if WAYFINDER_LABEL not in map_issue["labels"]:
-        raise TrackerError(
-            "issue %s is not a map: it does not carry the %s label"
-            % (map_issue["id"], WAYFINDER_LABEL)
-        )
-
+    parent = find_issue(context, args.parent)
     issues = collect_issues(context)
     by_id = {issue["id"].upper(): issue for issue in issues}
-    selected = [
+    children = [
         issue
         for issue in issues
-        if (issue["parent"] or "").upper() == map_issue["id"].upper()
-        and issue["state"] == "open"
+        if (issue["parent"] or "").upper() == parent["id"].upper()
+    ]
+
+    selected = [
+        issue
+        for issue in children
+        if issue["state"] == "open"
         and not issue["assignee"]
         and _blockers_satisfied(issue, by_id)
+        and (args.label is None or args.label in issue["labels"])
     ]
 
     if args.json:
@@ -1660,10 +1748,16 @@ def build_parser():
 
     frontier_parser = subparsers.add_parser(
         "frontier",
-        help="list the open, unblocked, unassigned children of a map",
+        help="list the open, unblocked, unassigned children of a map or spec",
     )
     frontier_parser.add_argument(
-        "--map", required=True, metavar="ID", help="the map issue ID, e.g. OIT-1"
+        "--parent",
+        required=True,
+        metavar="ID",
+        help="the parent issue ID, e.g. a map or a spec",
+    )
+    frontier_parser.add_argument(
+        "--label", help="only children carrying this label"
     )
     frontier_parser.add_argument("--json", action="store_true", help="emit JSON")
     frontier_parser.set_defaults(handler=cmd_frontier)

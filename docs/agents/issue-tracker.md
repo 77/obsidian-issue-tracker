@@ -21,6 +21,7 @@ Issues for this repo live in a Tracker Root inside an Obsidian vault. Use the `o
 - **Apply / remove labels**: `label add <ID> <label>` / `label remove <ID> <label>`. Triage state is a label, not issue state: apply the role string from `triage-labels.md`.
 - **Close**: `comment` the explanation, then `close <ID>`. Closing sets `state` and leaves the note in `issues/`; `archive <ID>` moves a closed note to `archive/` and is a separate step (ADR 0005). `reopen` refuses an archived issue, so run `unarchive` first.
 - **Issue IDs** are `<prefix>-<n>`, allocated monotonically across `issues/` and `archive/`, so archiving never recycles an ID (ADR 0004).
+- **References**: an issue body takes wikilinks (`[[OIT-1]]`); frontmatter takes bare IDs (`parent: OIT-1`, `blocked_by: [OIT-2]`). Frontmatter is the data model the graph queries compare against, so a wikilink there is refused on write and on read rather than silently dropping the issue out of `list --parent` and `frontier`. `index.md` keeps its wikilinks.
 - **Confinement**: every path resolves against the Tracker Root and is refused if it leaves it. Traversal, absolute paths, and symlinks pointing out exit non-zero and write nothing (ADR 0007).
 - **Exit codes**: zero on success, `1` when the issue or the tracker is not found, `2` on a refusal, with the message on stderr. Read the exit status rather than inferring success from files.
 
@@ -83,11 +84,22 @@ Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each **c
 - **Map**: `create --title "..." --label wayfinder:map`.
 - **Child ticket**: `create --parent <map> ...`, with the question in the body.
 - **Blocking**: `block <blocker> <blocked>`. A child is unblocked when every ID in its `blocked_by` exists and is `closed`; a blocker ID that names no issue is dangling and holds the child back.
-- **Frontier**: `frontier --map <map>` lists the open, unblocked, unclaimed children.
+- **Frontier**: `frontier --parent <parent>` lists the open, unblocked, unclaimed children of the map. `--label <label>` narrows it to children carrying that label.
 - **Claim**: `edit <ID> --assignee <who>` before any work.
 - **Resolve**: append the answer with `comment`, then `close <ID>`.
 
-`frontier` refuses an issue that does not carry `wayfinder:map`, so it does not answer for a spec issue with children. Read the graph directly instead: `list --json --all` returns every issue with `id`, `parent`, `blocked_by`, `state`, `assignee`, and `labels` (only `body` and `comments` are dropped), and `list --parent <ID> --all` narrows it to one issue's children. Filter that in context for the open, unblocked, unassigned children of a spec.
+An issue with no children, or whose children are all closed, blocked, or assigned, yields an empty result rather than an error. `list --json --all` still returns the whole graph in one call when you need every child regardless of readiness.
+
+## Implementation operations
+
+Used by `/implement-spec`. When given a parent issue as a **spec** to implement, the tickets that implement it are its children, discovered through the `parent` property. Do not assume you already hold them: a session that did not create the tickets starts with no task graph in context.
+
+- **Discover the task graph**: `frontier --parent <spec>` lists the open, unblocked, unclaimed children, which is the work takeable now. `--label <label>` narrows it further when a spec mixes ticket kinds.
+- **See every child regardless of readiness**: `list --parent <spec> --all` returns closed, blocked, and assigned children too, which is what you need to report progress rather than just the next step.
+- **Claim**: `edit <ID> --assignee <who>` before starting a ticket.
+- **Resolve**: append the outcome with `comment`, then `close <ID>`. The ticket leaves the frontier and its dependents become takeable.
+
+`frontier` answers for any parent issue, so the same command serves a spec and a map; only the meaning of a child differs.
 
 ## Out of scope here
 

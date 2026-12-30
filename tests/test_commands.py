@@ -71,7 +71,7 @@ class EveryTrackerCommandRefusesAFolderWithNoIndexNote(VaultCase):
         "comment": ["comment", "OIT-1", "--body", "a comment"],
         "create": ["create", "--title", "an issue"],
         "edit": ["edit", "OIT-1", "--title", "a title"],
-        "frontier": ["frontier", "--map", "OIT-1"],
+        "frontier": ["frontier", "--parent", "OIT-1"],
         "info": ["info", "--json"],
         "label add": ["label", "add", "OIT-1", "a-label"],
         "label remove": ["label", "remove", "OIT-1", "a-label"],

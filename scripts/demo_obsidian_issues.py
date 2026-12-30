@@ -168,7 +168,7 @@ def build(transcript, vault, repo, trackers_dir, prefix):
     transcript.step(["close", sweep_id], repo, env)
     transcript.step(["archive", sweep_id], repo, env)
 
-    transcript.step(["frontier", "--map", map_id], repo, env)
+    transcript.step(["frontier", "--parent", map_id], repo, env)
     transcript.step(["list"], repo, env)
     transcript.step(["list", "--state", "all"], repo, env)
 
