@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "skills" / "setup-obsidian-issue-tracker"
 ENTRY = SKILL / "SKILL.md"
 CLI = SKILL / "scripts" / "obsidian_issues.py"
-TEMPLATE = SKILL / "templates" / "issue-tracker-other.md"
+TEMPLATE = SKILL / "templates" / "issue-tracker-obsidian.md"
 
 
 class SkillPackage(unittest.TestCase):
@@ -29,13 +29,21 @@ class SkillPackage(unittest.TestCase):
         self.assertEqual(name.group(1), SKILL.name)
         self.assertIsNotNone(description, "skills.sh requires a description")
         self.assertTrue(description.group(1).strip('"').strip())
+        self.assertRegex(frontmatter, r"(?m)^disable-model-invocation:\s*true\s*$")
+        self.assertNotIn("Use when", description.group(1))
+        copies = [
+            path.relative_to(ROOT).as_posix()
+            for path in ROOT.rglob("obsidian_issues.py")
+            if ".git" not in path.parts
+        ]
+        self.assertEqual(copies, ["skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py"])
         self.assertTrue(CLI.is_file(), "the Python CLI must be bundled under scripts/")
         self.assertTrue(TEMPLATE.is_file(), "the Other tracker template must be bundled")
         self.assertIn("setup-matt-pocock-skills", text)
         self.assertIn("Read the complete", text)
         self.assertIn("follow it as written", text)
         self.assertIn("**Other**", text)
-        self.assertIn("templates/issue-tracker-other.md", text)
+        self.assertIn("templates/issue-tracker-obsidian.md", text)
         self.assertIn("standalone setup flow", text)
         self.assertIn("user-approved", text)
         self.assertIn("stop", text.lower())

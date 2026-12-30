@@ -20,7 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent / "obsidian_issues.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "skills" / "setup-obsidian-issue-tracker" / "scripts" / "obsidian_issues.py"
 PROGRAM = "obsidian-issues"
 AUTHOR = "demo"
 

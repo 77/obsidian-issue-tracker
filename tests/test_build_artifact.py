@@ -37,7 +37,7 @@ class BuildArtifact(unittest.TestCase):
                 self.assertTrue(all(name.startswith(prefix) for name in names))
                 self.assertIn(prefix + "SKILL.md", names)
                 self.assertIn(prefix + "scripts/obsidian_issues.py", names)
-                self.assertIn(prefix + "templates/issue-tracker-other.md", names)
+                self.assertIn(prefix + "templates/issue-tracker-obsidian.md", names)
                 self.assertEqual(zipped.read(prefix + "VERSION").decode().strip(), version)
 
             checked = subprocess.run(
@@ -58,8 +58,8 @@ class BuildArtifact(unittest.TestCase):
         config = GITVERSION.read_text(encoding="utf-8")
         self.assertIn("workflow: GitHubFlow/v1", config)
         self.assertIn("tag-prefix: '[vV]?'", config)
-        self.assertRegex(config, r"label:\s*alpha")
-        self.assertIn("unknown:", config)
+        self.assertRegex(config, r"(?s)main:\s*\n\s*label: ''")
+        self.assertRegex(config, r"(?s)unknown:\s*\n\s*label: alpha")
         self.assertNotIn("next-version", config)
 
         self.assertTrue(WORKFLOW.is_file())
@@ -107,7 +107,7 @@ class BuildArtifact(unittest.TestCase):
         self.assertIn("path: " + built_asset, workflow)
         self.assertIn("ASSET_PATH: " + attached_asset, workflow)
         self.assertIn(
-            "name: setup-obsidian-issue-tracker-${{ needs.build-skill.outputs.full-sem-ver }}",
+            "name: setup-obsidian-issue-tracker-${{ needs.build-skill.outputs.full-sem-ver }}.zip",
             workflow,
         )
         build_job = workflow.split("  build-skill:\n", 1)[1].split(

@@ -4,7 +4,6 @@ calculation:
   tag-prefix: '[vV]?'
   branches:
     main:
-      label: alpha
-      mode: ContinuousDeployment
+      label: ''
     unknown:
       label: alpha

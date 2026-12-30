@@ -16,7 +16,7 @@ SKILL_DIR = ROOT / "skills" / SKILL_NAME
 REQUIRED_FILES = (
     "SKILL.md",
     "scripts/obsidian_issues.py",
-    "templates/issue-tracker-other.md",
+    "templates/issue-tracker-obsidian.md",
 )
 VERSION_PATTERN = re.compile(
     r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$"

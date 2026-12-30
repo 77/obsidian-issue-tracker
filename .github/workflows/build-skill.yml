@@ -51,7 +51,7 @@ jobs:
       - name: Upload versioned build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: setup-obsidian-issue-tracker-${{ steps.gitversion.outputs.fullSemVer }}
+          name: setup-obsidian-issue-tracker-${{ steps.gitversion.outputs.fullSemVer }}.zip
           path: dist/setup-obsidian-issue-tracker-${{ steps.gitversion.outputs.fullSemVer }}.zip
           if-no-files-found: error
 
@@ -74,7 +74,7 @@ jobs:
       - name: Download the exact versioned build artifact
         uses: actions/download-artifact@v4
         with:
-          name: setup-obsidian-issue-tracker-${{ needs.build-skill.outputs.full-sem-ver }}
+          name: setup-obsidian-issue-tracker-${{ needs.build-skill.outputs.full-sem-ver }}.zip
           path: dist
 
       - name: Attach asset to the corresponding published release

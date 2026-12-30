@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues live in an Obsidian vault and are reached only through the `obsidian-issues` CLI: `python3 scripts/obsidian_issues.py <command>`. Do not open, glob, grep, or edit tracker files directly. See `docs/agents/issue-tracker.md`.
+Issues live in an Obsidian vault and are reached only through the `obsidian-issues` CLI: `python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py <command>`. Do not open, glob, grep, or edit tracker files directly. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

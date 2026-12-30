@@ -10,7 +10,7 @@ only thing that keeps an agent inside it.
 Run the CLI from the repo root:
 
 ```
-python3 scripts/obsidian_issues.py <command> [options]
+python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py <command> [options]
 ```
 
 - `init` creates the committed `.obsidian-issues.json`, which records the
@@ -27,7 +27,7 @@ python3 scripts/obsidian_issues.py <command> [options]
 Initialize with a relative parent directory and a project slug:
 
 ```
-python3 scripts/obsidian_issues.py init --trackers-dir trackers --prefix OIT
+python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py init --trackers-dir trackers --prefix OIT
 ```
 
 `--trackers-dir` may be nested (for example `teams/trackers`) and is resolved
@@ -124,7 +124,7 @@ and `create --assignee`.
 ## When a skill says "publish to the issue tracker"
 
 ```
-python3 scripts/obsidian_issues.py create --title "..." --body "..." --label ready-for-agent
+python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py create --title "..." --body "..." --label ready-for-agent
 ```
 
 Use `--parent` for a child of a map and `--blocked-by` for each blocker. The
@@ -134,7 +134,7 @@ searching for the note.
 ## When a skill says "fetch the relevant ticket"
 
 ```
-python3 scripts/obsidian_issues.py view <ID> --json
+python3 skills/setup-obsidian-issue-tracker/scripts/obsidian_issues.py view <ID> --json
 ```
 
 ## Wayfinding operations

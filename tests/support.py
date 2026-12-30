@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "obsidian_issues.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "skills" / "setup-obsidian-issue-tracker" / "scripts" / "obsidian_issues.py"
 
 _CANDIDATE = Path("/usr/bin/python3")
 PYTHON = str(_CANDIDATE) if _CANDIDATE.exists() else sys.executable

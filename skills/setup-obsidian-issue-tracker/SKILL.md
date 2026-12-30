@@ -1,6 +1,7 @@
 ---
 name: setup-obsidian-issue-tracker
-description: Configure a repository to track issues in an Obsidian vault through the bundled Python CLI, inside Matt Pocock's setup workflow. Use when asked to set up the Obsidian issue tracker or run /setup-obsidian-issue-tracker.
+description: Configure a repository to track issues in an Obsidian vault through the bundled Python CLI, inside Matt Pocock's setup workflow.
+disable-model-invocation: true
 compatibility: Requires Python 3 and the installed setup-matt-pocock-skills skill.
 ---
 
@@ -17,7 +18,7 @@ This is the only user-invoked entry point: `/setup-obsidian-issue-tracker`. Coor
 ## Coordinate through Matt's flow
 
 - Follow Matt's Explore and Present findings steps. Respect its skip rules, ask only its questions, one section at a time, and wait for the user's answer before advancing when it requires one.
-- In Section A, recommend **Other** and use the bundled [`templates/issue-tracker-other.md`](templates/issue-tracker-other.md): give Matt's workflow its opening Other-answer paragraph as the workflow description, and use the remaining template content as the source for the proposed `docs/agents/issue-tracker.md`. Tell Matt's workflow that this tracker uses the bundled Python CLI and setup initializes and verifies it. Do not silently select GitHub, GitLab, or local markdown.
+- In Section A, recommend **Other** and use the bundled [`templates/issue-tracker-obsidian.md`](templates/issue-tracker-obsidian.md): give Matt's workflow its opening Other-answer paragraph as the workflow description, and use the remaining template content as the source for the proposed `docs/agents/issue-tracker.md`. Tell Matt's workflow that this tracker uses the bundled Python CLI and setup initializes and verifies it. Do not silently select GitHub, GitLab, or local markdown.
 - Once the user selects Other, collect any missing initialization inputs in one focused prompt before advancing: the absolute vault path and uppercase issue prefix. Recommend `trackers` as the relative `trackers_dir` and the actual repository directory name as `repo_slug`; accept user-selected overrides. Recommend the ignored local vault mapping for persistence unless the user prefers `OBSIDIAN_ISSUES_VAULT`. Never guess a vault path or prefix, and do not include the absolute vault path in committed docs/config.
 - Preserve Matt's exact draft and approval sequence. Show the complete proposed docs and Agent skills block for review; do not write repo files, initialize a tracker, or create a vault mapping before the user approves the draft. Make only the user-approved changes.
 - After approval and before declaring setup complete, initialize the tracker in the consuming repository with the bundled CLI, then verify it with `info --json`. If initialization or verification fails, stop and report the observed error; do not claim setup completed. Then let Matt's flow write the approved repo docs and pointer.
@@ -48,4 +49,4 @@ Use `py -3` on Windows. Confirm the reported tracker root and prefix match the a
 ## Bundled files
 
 - `scripts/obsidian_issues.py` is the current single-file Python CLI. Keep it inside this skill package.
-- `templates/issue-tracker-other.md` is the truthful Matt Other-tracker template. Keep its command paths relative to the resolved installed skill and its vault configuration aligned with CLI behavior.
+- `templates/issue-tracker-obsidian.md` is the truthful Matt Other-tracker template. Keep its command paths relative to the resolved installed skill and its vault configuration aligned with CLI behavior.
