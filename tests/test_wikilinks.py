@@ -218,6 +218,52 @@ class ABodyWikilinkRoundTrips(WikilinkCase):
         )
 
 
+class ABareIssueIdInABodyBecomesAWikilink(WikilinkCase):
+    def test_create_links_a_bare_issue_id_in_the_body(self):
+        self.create("The target")
+        self.create("The referrer", "--body", "See OIT-1 for context.")
+
+        self.assertEqual(self.view("OIT-2")["body"], "See [[OIT-1]] for context.")
+        self.assertIn("[[OIT-1]]", self.note("OIT-2").read_text(encoding="utf-8"))
+
+    def test_edit_links_a_bare_issue_id_in_the_body(self):
+        self.create("The target")
+        self.create("The referrer", "--body", "No link yet.")
+
+        edited = self.run_cli(
+            "edit", "OIT-2", "--body", "Blocked by OIT-1.", env=self.cli_env
+        )
+
+        self.assertEqual(edited.returncode, 0, edited)
+        self.assertEqual(self.view("OIT-2")["body"], "Blocked by [[OIT-1]].")
+
+    def test_linking_is_idempotent_across_repeated_edits(self):
+        self.create("The target")
+        self.create("The referrer", "--body", "See OIT-1 for context.")
+
+        for title in ("Renamed once", "Renamed twice"):
+            edited = self.run_cli("edit", "OIT-2", "--title", title, env=self.cli_env)
+            self.assertEqual(edited.returncode, 0, edited)
+
+        self.assertEqual(self.view("OIT-2")["body"], "See [[OIT-1]] for context.")
+
+    def test_an_id_shaped_token_that_is_not_an_issue_is_left_alone(self):
+        self.create("The target")
+        self.create("The referrer", "--body", "Encoded as UTF-8, see OIT-99.")
+
+        self.assertEqual(
+            self.view("OIT-2")["body"], "Encoded as UTF-8, see OIT-99."
+        )
+
+    def test_an_existing_wikilink_is_not_linked_twice(self):
+        self.create("The target")
+        self.create("The referrer", "--body", "See [[OIT-1]] and OIT-1 again.")
+
+        self.assertEqual(
+            self.view("OIT-2")["body"], "See [[OIT-1]] and [[OIT-1]] again."
+        )
+
+
 class TheIndexKeepsItsWikilinks(WikilinkCase):
     def test_index_md_still_renders_wikilink_entries(self):
         self.create("First")
