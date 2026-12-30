@@ -82,12 +82,20 @@ _Avoid_: status, triage state
 The **Issue** labelled `wayfinder:map` that indexes a wayfinding effort and holds its destination, decisions so far, and fog.
 _Avoid_: epic, parent issue, roadmap
 
+**Spec**:
+The **Issue** published by `to-spec` that states a problem, its solution, and the decisions taken, and whose children are the **Tickets** that implement it. A **Map**'s destination is often a **Spec**, giving the hierarchy Map → Spec → Tickets.
+_Avoid_: plan, design doc, requirements
+
+**Task Graph**:
+The **Tickets** under one **Spec**, taken together with their **Blocked By** edges. The **Tickets** are not an ordered list of steps; the graph is what makes a **Frontier** meaningful.
+_Avoid_: checklist, backlog, plan
+
 **Blocked By**:
 The **Issue IDs** that must be closed before an **Issue** can start.
 _Avoid_: depends on, prerequisite
 
 **Frontier**:
-The open, unblocked, unclaimed **Issues** of a **Map**: the ones takeable now.
+The open, unblocked, unclaimed children of a parent **Issue**: the ones takeable now. A parent is a **Map** (its decision tickets) or a **Spec** (its **Task Graph**); `implement-spec` works a **Spec**'s frontier, `wayfinder` works a **Map**'s.
 _Avoid_: backlog, ready queue
 
 ### Vault
