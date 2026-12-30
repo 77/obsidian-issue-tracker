@@ -84,11 +84,22 @@ Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each **c
 - **Map**: `create --title "..." --label wayfinder:map`.
 - **Child ticket**: `create --parent <map> ...`, with the question in the body.
 - **Blocking**: `block <blocker> <blocked>`. A child is unblocked when every ID in its `blocked_by` exists and is `closed`; a blocker ID that names no issue is dangling and holds the child back.
-- **Frontier**: `frontier --parent <parent>` lists the open, unblocked, unclaimed children of a map or a spec. `--label <label>` narrows it to children carrying that label, so triage-only children do not surface as spec work.
+- **Frontier**: `frontier --parent <parent>` lists the open, unblocked, unclaimed children of the map. `--label <label>` narrows it to children carrying that label.
 - **Claim**: `edit <ID> --assignee <who>` before any work.
 - **Resolve**: append the answer with `comment`, then `close <ID>`.
 
-`frontier` answers for any parent issue, so `/implement-spec` can ask a spec for its next ready ticket and `/wayfinder` can ask a map for its next decision ticket. An issue with no children, or whose children are all closed, blocked, or assigned, yields an empty result rather than an error. `list --json --all` still returns the whole graph in one call when you need every child regardless of readiness.
+An issue with no children, or whose children are all closed, blocked, or assigned, yields an empty result rather than an error. `list --json --all` still returns the whole graph in one call when you need every child regardless of readiness.
+
+## Implementation operations
+
+Used by `/implement-spec`. When given a parent issue as a **spec** to implement, the tickets that implement it are its children, discovered through the `parent` property. Do not assume you already hold them: a session that did not create the tickets starts with no task graph in context.
+
+- **Discover the task graph**: `frontier --parent <spec>` lists the open, unblocked, unclaimed children, which is the work takeable now. `--label <label>` narrows it further when a spec mixes ticket kinds.
+- **See every child regardless of readiness**: `list --parent <spec> --all` returns closed, blocked, and assigned children too, which is what you need to report progress rather than just the next step.
+- **Claim**: `edit <ID> --assignee <who>` before starting a ticket.
+- **Resolve**: append the outcome with `comment`, then `close <ID>`. The ticket leaves the frontier and its dependents become takeable.
+
+`frontier` answers for any parent issue, so the same command serves a spec and a map; only the meaning of a child differs.
 
 ## Out of scope here
 
