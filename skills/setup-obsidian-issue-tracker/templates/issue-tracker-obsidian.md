@@ -54,12 +54,10 @@ Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each **c
 
 `frontier` answers for any parent issue, so `/implement-spec` can ask a spec for its next ready ticket and `/wayfinder` can ask a map for its next decision ticket. An issue with no children, or whose children are all closed, blocked, or assigned, yields an empty result rather than an error. `list --json --all` still returns the whole graph in one call when you need every child regardless of readiness.
 
-## Linking a spec to its tickets
-
-When you write a spec body, link its tickets as wikilinks so a reader in Obsidian can click through from the spec to the work it spawned:
+**Linking a spec to its tickets.** When you write a spec body, link its tickets as wikilinks so a reader in Obsidian can click through from the spec to the work it spawned:
 
 ```markdown
-## Tickets
+Tickets:
 
 - [[OIT-2]] — first ticket
 - [[OIT-3]] — second ticket
