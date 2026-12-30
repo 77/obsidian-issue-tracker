@@ -153,7 +153,7 @@ class AHandEditedWikilinkFailsToRead(WikilinkCase):
         self.set_property("OIT-2", "parent", WIKILINK)
 
         listed = self.run_cli("list", "--parent", "OIT-1", env=self.cli_env)
-        frontier = self.run_cli("frontier", "--map", "OIT-1", env=self.cli_env)
+        frontier = self.run_cli("frontier", "--parent", "OIT-1", env=self.cli_env)
 
         for result in (listed, frontier):
             self.assertEqual(result.returncode, 2, result)
@@ -164,7 +164,7 @@ class AHandEditedWikilinkFailsToRead(WikilinkCase):
         self.set_property("OIT-2", "blocked_by", "[%s]" % WIKILINK)
 
         listed = self.run_cli("list", "--parent", "OIT-1", env=self.cli_env)
-        frontier = self.run_cli("frontier", "--map", "OIT-1", env=self.cli_env)
+        frontier = self.run_cli("frontier", "--parent", "OIT-1", env=self.cli_env)
 
         for result in (listed, frontier):
             self.assertEqual(result.returncode, 2, result)

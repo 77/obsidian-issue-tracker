@@ -221,7 +221,7 @@ class FrontierAnswersWhatCanStartNow(BlockingCase):
         )
 
     def frontier(self, *extra):
-        result = self.run_cli("frontier", "--map", self.map, *extra, env=self.cli_env)
+        result = self.run_cli("frontier", "--parent", self.map, *extra, env=self.cli_env)
         self.assertEqual(result.returncode, 0, result)
         return result
 
@@ -331,13 +331,13 @@ class FrontierAnswersWhatCanStartNow(BlockingCase):
     def test_frontier_returns_empty_for_an_issue_with_no_children(self):
         plain = self.create("Just an issue")
 
-        result = self.run_cli("frontier", "--map", plain, env=self.cli_env)
+        result = self.run_cli("frontier", "--parent", plain, env=self.cli_env)
 
         self.assertEqual(result.returncode, 0, result)
         self.assertEqual(result.stdout, "")
 
     def test_frontier_refuses_an_unknown_map(self):
-        result = self.run_cli("frontier", "--map", "OIT-99", env=self.cli_env)
+        result = self.run_cli("frontier", "--parent", "OIT-99", env=self.cli_env)
 
         self.assertNotEqual(result.returncode, 0, result)
         self.assertEqual(result.stdout, "")
@@ -347,7 +347,7 @@ class FrontierAnswersWhatCanStartNow(BlockingCase):
         result = self.run_cli("frontier", env=self.cli_env)
 
         self.assertNotEqual(result.returncode, 0, result)
-        self.assertIn("--map", result.stderr)
+        self.assertIn("--parent", result.stderr)
 
 
 class FrontierAnswersForASpecToo(BlockingCase):
@@ -361,7 +361,7 @@ class FrontierAnswersForASpecToo(BlockingCase):
 
     def frontier(self, *extra):
         result = self.run_cli(
-            "frontier", "--map", self.spec, *extra, env=self.cli_env
+            "frontier", "--parent", self.spec, *extra, env=self.cli_env
         )
         self.assertEqual(result.returncode, 0, result)
         return result

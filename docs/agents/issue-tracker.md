@@ -84,7 +84,7 @@ Used by `/wayfinder`. The **map** is an issue labelled `wayfinder:map`; each **c
 - **Map**: `create --title "..." --label wayfinder:map`.
 - **Child ticket**: `create --parent <map> ...`, with the question in the body.
 - **Blocking**: `block <blocker> <blocked>`. A child is unblocked when every ID in its `blocked_by` exists and is `closed`; a blocker ID that names no issue is dangling and holds the child back.
-- **Frontier**: `frontier --map <parent>` lists the open, unblocked, unclaimed children of a map or a spec. `--label <label>` narrows it to children carrying that label, so triage-only children do not surface as spec work.
+- **Frontier**: `frontier --parent <parent>` lists the open, unblocked, unclaimed children of a map or a spec. `--label <label>` narrows it to children carrying that label, so triage-only children do not surface as spec work.
 - **Claim**: `edit <ID> --assignee <who>` before any work.
 - **Resolve**: append the answer with `comment`, then `close <ID>`.
 

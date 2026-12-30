@@ -63,7 +63,7 @@ class DemoBuildsASampleTracker(VaultCase):
 
     def test_the_demo_answers_the_frontier_query(self):
         result = self.run_cli(
-            "frontier", "--map", "DEMO-1", "--json", env=self.cli_env
+            "frontier", "--parent", "DEMO-1", "--json", env=self.cli_env
         )
 
         self.assertEqual(result.returncode, 0, result)

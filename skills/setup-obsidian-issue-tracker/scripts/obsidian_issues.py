@@ -1460,7 +1460,7 @@ def _blockers_satisfied(issue, by_id):
 
 
 def cmd_frontier(args, context):
-    parent = find_issue(context, args.map)
+    parent = find_issue(context, args.parent)
     issues = collect_issues(context)
     by_id = {issue["id"].upper(): issue for issue in issues}
     children = [
@@ -1744,7 +1744,7 @@ def build_parser():
         help="list the open, unblocked, unassigned children of a map or spec",
     )
     frontier_parser.add_argument(
-        "--map",
+        "--parent",
         required=True,
         metavar="ID",
         help="the parent issue ID, e.g. a map or a spec",
