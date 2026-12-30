@@ -100,7 +100,7 @@ class RepositoryOwnConfig(unittest.TestCase):
         config = json.loads(path.read_text(encoding="utf-8"))
 
         self.assertEqual(set(config), {"trackers_dir", "repo_slug"})
-        self.assertEqual(config["repo_slug"], "obsidian_issue_tracker")
+        self.assertEqual(config["repo_slug"], "obsidian-issue-tracker")
         self.assertFalse(Path(config["trackers_dir"]).is_absolute())
         self.assertNotIn("..", Path(config["trackers_dir"]).parts)
 
