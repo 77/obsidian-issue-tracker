@@ -24,6 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -36,5 +37,7 @@ jobs:
 
       - name: Run the acceptance suite
         env:
-          OBSIDIAN_ISSUES_TEST_PYTHON: ${{ env.pythonLocation }}/bin/python3
-        run: python3 -m unittest discover -s tests -v
+          OBSIDIAN_ISSUES_TEST_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+        run: |
+          "$OBSIDIAN_ISSUES_TEST_PYTHON" --version
+          python3 -m unittest discover -s tests -v
